@@ -66,11 +66,12 @@ function renderUnpaidUnitSummary(status) {
   const button = $('#unpaidUnitsButton'), count = $('#unpaidUnitCount');
   const c = status?.charges;
   if (!button || !count) return;
-  count.textContent = c ? fa(c.unpaidUnits) : '—';
+  const units = Array.isArray(c?.unpaidUnitNumbers) ? c.unpaidUnitNumbers : [];
+  count.textContent = c ? fa(Number.isFinite(Number(c.unpaidUnits)) ? Number(c.unpaidUnits) : units.length) : '—';
   button.disabled = !c;
+  button.setAttribute('aria-label', c ? `مشاهده ${Number(c.unpaidUnits ?? units.length)} واحد بدون پرداخت شارژ ماهیانه` : 'اطلاعات واحدهای بدون پرداخت در دسترس نیست');
   button.onclick = () => {
     if (!c) return;
-    const units = Array.isArray(c.unpaidUnitNumbers) ? c.unpaidUnitNumbers : [];
     const rows = units.length
       ? html`<div class="page-list">${units.map(unit => html`<div class="page-row"><div class="page-row-icon">${raw(iconMarkup('building-2'))}</div><div class="page-row-main"><strong>واحد ${fa(unit)}</strong><small>برای این دوره پرداختی ثبت نشده است</small></div></div>`)}</div>`
       : html`<div class="page-card"><div class="page-empty">برای این دوره واحدی بدون پرداخت ثبت‌نشده وجود ندارد.</div></div>`;
@@ -85,7 +86,6 @@ function renderCharges(d, monthlyStatus) {
   const pendingPct = total ? Math.min(100 - paidPct, Math.round(pending / total * 100)) : 0;
   const unpaidPct = total ? 100 - paidPct - pendingPct : 0;
   const paidLen = CIRC * paidPct / 100, pendingLen = CIRC * pendingPct / 100;
-  $('#chargeTotal').textContent = toman(total);
   $('#finTitle').textContent = 'وضعیت مالی' + (dashFunds().length > 1 ? ` · ${d.fund === 'owner' ? 'مالکانه' : 'شارژ'}` : '');
   $('#paidArc').setAttribute('stroke-dasharray', `${paidLen} ${CIRC}`);
   $('#pendingArc').setAttribute('stroke-dasharray', `${pendingLen} ${CIRC}`);
