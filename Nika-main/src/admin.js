@@ -18,7 +18,7 @@ const extrasOnly = roles => roles.filter(r => EXTRA_ROLES.includes(r));
 R('GET', '/api/admin/users', { perm: 'users.read' }, async c => {
   const q = (c.url.searchParams.get('q') || '').trim().slice(0, 50), like = `%${q}%`;
   const r = await c.db.prepare(
-    `SELECT u.id,u.name,u.phone,u.email username,u.secondary_phone,u.gender,u.account_type,u.active,u.must_change_password,u.contract_start_date,u.contract_end_date,u.created_at,n.unit_number unit,
+    `SELECT u.id,u.name,u.phone,CASE WHEN EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id=u.id AND ur.role='caretaker') THEN u.email ELSE NULL END username,u.secondary_phone,u.gender,u.account_type,u.active,u.must_change_password,u.contract_start_date,u.contract_end_date,u.created_at,n.unit_number unit,
             (SELECT GROUP_CONCAT(role) FROM user_roles WHERE user_id=u.id) roles
      FROM users u LEFT JOIN units n ON n.id=u.unit_id
      WHERE (?='' OR u.name LIKE ? OR u.phone LIKE ? OR COALESCE(u.email,'') LIKE ? OR n.unit_number LIKE ?)
