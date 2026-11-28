@@ -50,7 +50,12 @@ test('تقویم رسمی از منبع سال منتشرشده دریافت و 
 
 test('اگر سال بعد هنوز منتشر نشده باشد، داده‌ای برای آن ساخته نمی‌شود', async () => {
   const db = fakeDb();
-  const fetcher = async url => new Response(JSON.stringify({ years: [1405] }), { status: 200 });
+  const fetcher = async url => {
+    const payload = url.endsWith('/meta.json') ? { years: [1405] }
+      : url.endsWith('/holidays.json') ? { year: 1405, items: [{ date: '1405-01-01', title: { fa: 'نوروز' } }] }
+      : { year: 1405, items: [{ date: '1405-01-02', title: { fa: 'مناسبت' } }] };
+    return new Response(JSON.stringify(payload), { status: 200 });
+  };
   const result = await syncOfficialCalendar(db, new Date('2026-11-28T12:00:00Z'), fetcher);
   assert.equal(result.length, 1);
   assert.equal(await readOfficialCalendar(db, 1406), null);
@@ -60,7 +65,6 @@ test('در صورت خطای منبع، نسخه ذخیره‌شده پاک نم
   const db = fakeDb();
   db.rows.set(1405, { items_json: JSON.stringify([{ title: 'نسخه قبلی' }]) });
   const fetcher = async () => new Response('{}', { status: 503 });
-  const result = await syncOfficialCalendar(db, new Date('2026-11-28T12:00:00Z'), fetcher);
-  assert.equal(result.length, 0);
+  await assert.rejects(syncOfficialCalendar(db, new Date('2026-11-28T12:00:00Z'), fetcher));
   assert.equal((await readOfficialCalendar(db, 1405))[0].title, 'نسخه قبلی');
 });
