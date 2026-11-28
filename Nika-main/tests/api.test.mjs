@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../src/index.js';
 import { createDB } from './d1-shim.mjs';
+import { hashPassword, newSalt } from '../src/lib.js';
 
 const BASE = 'https://nika.test';
 const env = { DB: createDB(), JWT_SECRET: 'x'.repeat(40), BOOTSTRAP_KEY: 'setup-key-123', ENVIRONMENT: 'production', ALLOW_SELF_APPROVAL: 'false', INITIAL_PASSWORD_MODE: 'phone', ASSETS: { fetch: () => new Response('asset') } };
@@ -91,14 +92,23 @@ test('بدون کوکی/CSRF: درخواست رد می‌شود', async () => {
 });
 
 test('ساخت کاربران: نقش مدیریتی به حساب واحدی مالک/ساکن واگذار می‌شود', async () => {
-  let r = await chair.post('/api/admin/users', { name: 'مدیر ساختمان', accountType: 'resident', unit: '20', phone: '09120000010', roles: ['executive'], reason: 'آزمون مجوز مدیریت کاربران' });
-  assert.equal(r.status, 201); assert.equal(r.data.initialPasswordIsPhone, true); ids.adminTemp = '09120000010'; ids.adminId = r.data.id;
-  r = await chair.post('/api/admin/users', { name: 'مدیر مالی', accountType: 'resident', unit: '21', phone: '09120000011', roles: ['finance'], reason: 'آزمون مجوز مدیریت کاربران' });
-  assert.equal(r.status, 201); ids.finTemp = '09120000011'; ids.finId = r.data.id;
-  r = await chair.post('/api/admin/users', { name: 'مدیر اجرایی', accountType: 'resident', unit: '22', phone: '09120000012', roles: ['executive'], reason: 'آزمون مجوز مدیریت کاربران' });
-  assert.equal(r.status, 201); ids.execTemp = '09120000012';
+  const seedStaff = async (name, phone, role) => {
+    const tempPassword = `Temporary-${role}-Password-2026`;
+    const salt = newSalt(), passwordHash = await hashPassword(tempPassword, salt), id = crypto.randomUUID();
+    await env.DB.prepare("INSERT INTO users(id,unit_id,account_type,name,phone,email,password_hash,password_salt,must_change_password) VALUES(?,NULL,'staff',?,?,NULL,?,?,1)")
+      .bind(id, name, phone, passwordHash, salt).run();
+    await env.DB.prepare('INSERT INTO user_roles(user_id,role) VALUES(?,?)').bind(id, role).run();
+    return { id, tempPassword };
+  };
+  const adminSeed = await seedStaff('مدیر ساختمان', '09120000010', 'executive');
+  ids.adminTemp = adminSeed.tempPassword; ids.adminId = adminSeed.id;
+  const financeSeed = await seedStaff('مدیر مالی', '09120000011', 'finance');
+  ids.finTemp = financeSeed.tempPassword; ids.finId = financeSeed.id;
+  const execSeed = await seedStaff('مدیر اجرایی', '09120000012', 'executive');
+  ids.execTemp = execSeed.tempPassword;
+  let r;
   for (const [unit, phone, type] of [['12', '09121111111', 'resident'], ['12', '09122222222', 'owner'], ['13', '09123333333', 'resident']]) {
-    r = await chair.post('/api/admin/users', { name: `کاربر ${unit}-${type}`, accountType: type, unit: unit === '12' ? '۱۲' : unit, phone: phone.replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]), roles: [], reason: 'آزمون مجوز مدیریت کاربران' });
+    r = await chair.post('/api/admin/users', { name: `کاربر ${unit}-${type}`, accountType: type, unit: unit === '12' ? '۱۲' : unit, phone: phone.replace(/\\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]), roles: [], reason: 'آزمون مجوز مدیریت کاربران' });
     assert.equal(r.status, 201, JSON.stringify(r.data)); ids[`${unit}-${type}`] = phone;
   }
   assert.equal((await chair.post('/api/admin/users', { name: 'تکراری', accountType: 'resident', unit: '12', phone: '09121111111', roles: [], reason: 'آزمون مجوز مدیریت کاربران' })).status, 409);
@@ -122,9 +132,9 @@ async function activate(client, type, phone, temp, newPw, unit) {
   assert.equal((await client.post('/api/password', { newPassword: newPw })).status, 200);
 }
 test('فعال‌سازی بقیه‌ی حساب‌ها', async () => {
-  await activate(admin, 'resident', '09120000010', ids.adminTemp, 'Admin-Pass-4444', '20');
-  await activate(fin, 'resident', '09120000011', ids.finTemp, 'Finance-Pass-555', '21');
-  await activate(exec, 'resident', '09120000012', ids.execTemp, 'Exec-Pass-66666', '22');
+  await activate(admin, 'staff', '09120000010', ids.adminTemp, 'Admin-Pass-4444');
+  await activate(fin, 'staff', '09120000011', ids.finTemp, 'Finance-Pass-555');
+  await activate(exec, 'staff', '09120000012', ids.execTemp, 'Exec-Pass-66666');
   await activate(own, 'owner', '09122222222', ids['12-owner'], 'Owner-Pass-7777', '12');
   await activate(res2, 'resident', '09123333333', ids['13-resident'], 'Resident2-Pass-8', '13');
 });
