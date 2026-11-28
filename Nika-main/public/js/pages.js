@@ -67,7 +67,8 @@ function renderUnpaidUnitSummary(status) {
   const c = status?.charges;
   if (!button || !count) return;
   const units = Array.isArray(c?.unpaidUnitNumbers) ? c.unpaidUnitNumbers : [];
-  count.textContent = c ? fa(Number.isFinite(Number(c.unpaidUnits)) ? Number(c.unpaidUnits) : units.length) : '—';
+  const unpaidCount = c ? (Number.isFinite(Number(c.unpaidUnits)) ? Number(c.unpaidUnits) : units.length) : null;
+  count.textContent = unpaidCount === null ? '—' : `${fa(unpaidCount)} واحد`;
   button.disabled = !c;
   button.setAttribute('aria-label', c ? `مشاهده ${Number(c.unpaidUnits ?? units.length)} واحد بدون پرداخت شارژ ماهیانه` : 'اطلاعات واحدهای بدون پرداخت در دسترس نیست');
   button.onclick = () => {
@@ -119,6 +120,8 @@ export async function loadDashboard(which, period) {
   const periods = [...new Set([...(distribution.monthlyPeriods || []),monthlyStatus.period])].filter(Boolean);
   const monthSelect = $('#finMonth');
   if (monthSelect) { monthSelect.innerHTML = join(periods.map(value => html`<option value="${value}">${periodLabel(value)}</option>`)); monthSelect.value = monthlyStatus.period; }
+  const periodLabelNode = $('#finPeriodLabel');
+  if (periodLabelNode) periodLabelNode.textContent = monthlyStatus.period ? periodLabel(monthlyStatus.period) : 'ماه جاری';
   renderExpenseChart(distribution.monthly,'#expenseDonut','#expenseLegend','#expenseTotal','#monthlyFundBalance');
   renderExpenseChart(distribution.owner,'#ownerExpenseDonut','#ownerExpenseLegend','#ownerExpenseTotal','#ownerFundBalance');
   $('#expTitle').textContent = 'توزیع هزینه‌های صندوق جاری';
