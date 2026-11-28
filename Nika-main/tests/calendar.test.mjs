@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { syncOfficialCalendar, readOfficialCalendar } from '../src/calendar.js';
+
+function fakeDb() {
+  const rows = new Map();
+  return {
+    rows,
+    prepare(sql) {
+      return {
+        args: [],
+        bind(...args) { this.args = args; return this; },
+        async run() {
+          const [year, items_json, data_version, source_url] = this.args;
+          rows.set(year, { items_json, data_version, source_url });
+          return { meta: { changes: 1 } };
+        },
+        async first() { return rows.get(this.args[0]) || null; }
+      };
+    }
+  };
+}
+
+test('تقویم رسمی از منبع سال منتشرشده دریافت و برای استفاده آفلاین ذخیره می‌شود', async () => {
+  const db = fakeDb();
+  const responses = {
+    '/meta.json': { years: [1405], dataVersion: '1405.2.3' },
+    '/1405/holidays.json': {
+      year: 1405, dataVersion: 'h1',
+      items: [{ id: 'h1', date: '1405-01-01', title: { fa: 'نوروز' }, isHoliday: true }]
+    },
+    '/1405/events.json': {
+      year: 1405, dataVersion: 'e1',
+      items: [{ id: 'e1', date: '1405-01-06', title: { fa: 'روز امید' }, isHoliday: false }]
+    }
+  };
+  const fetcher = async url => {
+    const key = url.includes('/meta.json') ? '/meta.json'
+      : url.includes('/holidays.json') ? '/1405/holidays.json' : '/1405/events.json';
+    return new Response(JSON.stringify(responses[key]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  const result = await syncOfficialCalendar(db, new Date('2026-11-28T12:00:00Z'), fetcher);
+  assert.equal(result.length, 1);
+  const cached = await readOfficialCalendar(db, 1405);
+  assert.equal(cached.length, 2);
+  assert.equal(cached[0].id.startsWith('holiday:'), true);
+  assert.equal(cached.find(x => x.isOfficialHoliday).title, 'نوروز');
+  assert.equal(cached.find(x => x.isOccasion).title, 'روز امید');
+});
+
+test('اگر سال بعد هنوز منتشر نشده باشد، داده‌ای برای آن ساخته نمی‌شود', async () => {
+  const db = fakeDb();
+  const fetcher = async url => new Response(JSON.stringify({ years: [1405] }), { status: 200 });
+  const result = await syncOfficialCalendar(db, new Date('2026-11-28T12:00:00Z'), fetcher);
+  assert.equal(result.length, 1);
+  assert.equal(await readOfficialCalendar(db, 1406), null);
+});
+
+test('در صورت خطای منبع، نسخه ذخیره‌شده پاک نمی‌شود', async () => {
+  const db = fakeDb();
+  db.rows.set(1405, { items_json: JSON.stringify([{ title: 'نسخه قبلی' }]) });
+  const fetcher = async () => new Response('{}', { status: 503 });
+  const result = await syncOfficialCalendar(db, new Date('2026-11-28T12:00:00Z'), fetcher);
+  assert.equal(result.length, 0);
+  assert.equal((await readOfficialCalendar(db, 1405))[0].title, 'نسخه قبلی');
+});
