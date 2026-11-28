@@ -3,6 +3,7 @@ import { R } from './router.js';
 import { err, reply, readJson, str, optStr, int, jdate, audit } from './lib.js';
 import { can } from './perms.js';
 import { OFFICIAL_CALENDAR } from './holidays.js';
+import { readOfficialCalendar } from './calendar.js';
 import { occurrencesBetween } from './jcal.js';
 
 // ---------- اطلاعیه‌ها ----------
@@ -292,8 +293,10 @@ R('GET','/api/events',async c=>{
     if(out.some(x=>x.id===o.id&&x.recurrence_date===o.occurrence_date))continue;
     out.push({...o,series_event_date:o.event_date,series_event_time:o.event_time,series_title:o.title,series_body:o.body,series_recurrence_until:o.recurrence_until,event_date:o.occurrence_display_date,event_time:o.occurrence_time??o.event_time,title:o.occurrence_title||o.title,body:o.occurrence_body??o.body,recurrence_date:o.occurrence_date});
   }
-  const holidays=OFFICIAL_CALENDAR.filter(h=>h.date>=first&&h.date<end).map(h=>({id:'holiday:'+h.date,title:h.title,event_date:h.date,event_time:null,body:h.official?'تعطیل رسمی':'مناسبت تقویم رسمی',recurrence:'none',recurrence_date:h.date,isHoliday:h.official,isOfficialHoliday:h.official,isOccasion:!h.official}));
-  return reply({items:[...out,...holidays].sort((a,b)=>a.event_date.localeCompare(b.event_date)||String(a.event_time||'').localeCompare(String(b.event_time||'')))});
+  const cachedCalendar=await readOfficialCalendar(c.db,yy);
+  const calendarSource=cachedCalendar||(yy===1405?OFFICIAL_CALENDAR.map((h,index)=>({id:'holiday:'+h.date+':fallback-'+index,title:h.title,event_date:h.date,event_time:null,body:h.official?'تعطیل رسمی':'مناسبت تقویم رسمی',recurrence:'none',recurrence_date:h.date,isHoliday:h.official,isOfficialHoliday:h.official,isOccasion:!h.official,calendarType:h.official?'holiday':'occasion'})):[]);
+  const calendarItems=calendarSource.filter(h=>h.event_date>=first&&h.event_date<end);
+  return reply({items:[...out,...calendarItems].sort((a,b)=>a.event_date.localeCompare(b.event_date)||String(a.event_time||'').localeCompare(String(b.event_time||'')))});
 });
 R('PATCH','/api/events/:id/occurrences/:date',{perm:'events.manage'},async c=>{
   const e=await c.db.prepare('SELECT id FROM events WHERE id=?').bind(c.params.id).first();if(!e)throw err(404,'NOT_FOUND','رویداد پیدا نشد');
