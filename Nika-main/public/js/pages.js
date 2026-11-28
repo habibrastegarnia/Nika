@@ -30,14 +30,61 @@ export function fillHeader() {
   $('#hdrAvatar').innerHTML = avatarMarkup(u);
 }
 
-function renderExpenseChart(data, donutId, legendId, totalId, balanceId) {
-  const total = Number(data?.total || 0), balance = Number(data?.balance || 0), expenses = Array.isArray(data?.expenses) ? data.expenses : [];
+const MONTHLY_EXPENSE_CATEGORIES = [
+  { name: 'قبوض و خدمات', color: '#3B82F6' },
+  { name: 'حقوق و دستمزد', color: '#16A34A' },
+  { name: 'نظافت و نگهداری', color: '#EAB308' },
+  { name: 'تعمیرات و تأسیسات', color: '#F97316' },
+  { name: 'سایر هزینه‌ها', color: '#8B5CF6' }
+];
+function renderExpenseChart(data, donutId, legendId, totalId, balanceId, interactive = false) {
+  const balance = Number(data?.balance || 0);
+  const sourceExpenses = Array.isArray(data?.expenses) ? data.expenses : [];
+  const expenses = interactive
+    ? MONTHLY_EXPENSE_CATEGORIES.map(category => ({
+        category: category.name,
+        color: category.color,
+        total: sourceExpenses.reduce((sum, item) => sum + (item.category === category.name || !MONTHLY_EXPENSE_CATEGORIES.some(x => x.name === item.category) && category.name === 'سایر هزینه‌ها' ? Number(item.total || 0) : 0), 0)
+      }))
+    : sourceExpenses.map((item, index) => ({ ...item, color: COLORS[index % COLORS.length] }));
+  const total = interactive
+    ? expenses.reduce((sum, item) => sum + Number(item.total || 0), 0)
+    : Number(data?.total || 0);
   const available = total + balance;
   const donut = $(donutId), legend = $(legendId), totalNode = $(totalId), balanceNode = $(balanceId);
-  if (!donut || !legend || !totalNode || !balanceNode) return;
-  donut.innerHTML = ''; legend.innerHTML = ''; totalNode.textContent = toman(total); balanceNode.textContent = toman(balance);
+  if (!donut || !legend || !totalNode) return;
+  donut.innerHTML = '';
+  legend.innerHTML = '';
+  totalNode.textContent = toman(total);
+  if (balanceNode) balanceNode.textContent = toman(balance);
+  const tooltip = interactive ? (() => {
+    const wrap = donut.closest('.donut-wrap');
+    if (!wrap) return null;
+    let node = wrap.querySelector('.expense-tooltip');
+    if (!node) {
+      node = document.createElement('div');
+      node.className = 'expense-tooltip';
+      node.setAttribute('role', 'status');
+      node.setAttribute('aria-live', 'polite');
+      wrap.appendChild(node);
+    }
+    return node;
+  })() : null;
+  const showAmount = (label, amount, event) => {
+    if (!tooltip) return;
+    const wrap = tooltip.parentElement;
+    const rect = wrap.getBoundingClientRect();
+    const x = Number.isFinite(event?.clientX) && event.clientX ? event.clientX - rect.left : rect.width / 2;
+    const y = Number.isFinite(event?.clientY) && event.clientY ? event.clientY - rect.top : rect.height / 2;
+    tooltip.textContent = `${label} · ${toman(amount)} تومان`;
+    tooltip.style.left = `${Math.max(tooltip.offsetWidth / 2 + 4, Math.min(rect.width - tooltip.offsetWidth / 2 - 4, x))}px`;
+    tooltip.style.top = `${Math.max(18, Math.min(rect.height - 18, y))}px`;
+    tooltip.classList.add('is-visible');
+  };
   if (available <= 0) {
-    legend.innerHTML = '<div class="legend-row"><span class="legend-name">هنوز موجودی یا هزینه‌ای ثبت نشده است</span></div>';
+    legend.innerHTML = interactive
+      ? join([...expenses.map(item => html`<div class="legend-row expense-legend-row"><span class="legend-dot" style="background:${item.color}"></span><span class="legend-name">${item.category}</span><span class="legend-value">${fa(0)}٪</span></div>`), html`<div class="legend-row expense-legend-row"><span class="legend-dot" style="background:#33415c"></span><span class="legend-name">موجودی</span><span class="legend-value">${fa(0)}٪</span></div>`])
+      : '<div class="legend-row"><span class="legend-name">هنوز موجودی یا هزینه‌ای ثبت نشده است</span></div>';
     return;
   }
   let offset = 0;
@@ -45,22 +92,63 @@ function renderExpenseChart(data, donutId, legendId, totalId, balanceId) {
     const amount = Number(expense.total || 0), percent = amount / available * 100, length = CIRC * percent / 100;
     if (length <= 0) return;
     const arc = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-    for (const [key,value] of Object.entries({cx:80,cy:80,r:56,fill:'none',stroke:COLORS[index%COLORS.length],'stroke-width':24,'stroke-dasharray':`${Math.max(length-1.5,.5)} ${CIRC}`,'stroke-dashoffset':-offset})) arc.setAttribute(key,value);
-    donut.appendChild(arc); offset += length;
+    for (const [key,value] of Object.entries({cx:80,cy:80,r:56,fill:'none',stroke:expense.color || COLORS[index%COLORS.length],'stroke-width':24,'stroke-dasharray':`${Math.max(length-1.5,.5)} ${CIRC}`,'stroke-dashoffset':-offset})) arc.setAttribute(key,value);
+    if (interactive) {
+      arc.setAttribute('class', 'expense-arc');
+      arc.setAttribute('tabindex', '0');
+      arc.setAttribute('role', 'button');
+      arc.setAttribute('aria-label', `${expense.category}: ${toman(amount)} تومان`);
+      arc.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') showAmount(expense.category, amount, event); });
+      arc.addEventListener('pointermove', event => { if (event.pointerType === 'mouse') showAmount(expense.category, amount, event); });
+      arc.addEventListener('pointerleave', event => { if (event.pointerType === 'mouse') tooltip?.classList.remove('is-visible'); });
+      arc.addEventListener('click', event => showAmount(expense.category, amount, event));
+      arc.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        showAmount(expense.category, amount);
+      });
+    }
+    donut.appendChild(arc);
+    offset += length;
   });
   const remainingLength = CIRC * balance / available;
   if (remainingLength > 0) {
     const remainingArc = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
     for (const [key,value] of Object.entries({cx:80,cy:80,r:56,fill:'none',stroke:'#33415c','stroke-width':24,'stroke-dasharray':`${Math.max(remainingLength-1.5,.5)} ${CIRC}`,'stroke-dashoffset':-offset})) remainingArc.setAttribute(key,value);
+    if (interactive) {
+      remainingArc.setAttribute('class', 'expense-arc');
+      remainingArc.setAttribute('tabindex', '0');
+      remainingArc.setAttribute('role', 'button');
+      remainingArc.setAttribute('aria-label', `موجودی: ${toman(balance)} تومان`);
+      remainingArc.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') showAmount('موجودی', balance, event); });
+      remainingArc.addEventListener('pointermove', event => { if (event.pointerType === 'mouse') showAmount('موجودی', balance, event); });
+      remainingArc.addEventListener('pointerleave', event => { if (event.pointerType === 'mouse') tooltip?.classList.remove('is-visible'); });
+      remainingArc.addEventListener('click', event => showAmount('موجودی', balance, event));
+      remainingArc.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        showAmount('موجودی', balance);
+      });
+    }
     donut.appendChild(remainingArc);
   }
-  legend.innerHTML = join([
-    ...expenses.map((expense,index) => {
-      const percent = Number(expense.total || 0) / available * 100;
-      return html`<div class="legend-row"><span class="legend-dot" style="background:${COLORS[index%COLORS.length]}"></span><span class="legend-name">${expense.category}</span><span class="legend-value">${fa(percent.toFixed(1))}٪ · ${fa(expense.total)} تومان</span></div>`;
-    }),
-    html`<div class="legend-row"><span class="legend-dot" style="background:#33415c"></span><span class="legend-name">موجودی باقی‌مانده</span><span class="legend-value">${fa((balance / available * 100).toFixed(1))}٪ · ${fa(balance)} تومان</span></div>`
-  ]);
+  if (interactive) {
+    legend.innerHTML = join([
+      ...expenses.map(expense => {
+        const percent = Math.round(Number(expense.total || 0) / available * 100);
+        return html`<div class="legend-row expense-legend-row"><span class="legend-dot" style="background:${expense.color}"></span><span class="legend-name">${expense.category}</span><span class="legend-value">${fa(percent)}٪</span></div>`;
+      }),
+      html`<div class="legend-row expense-legend-row"><span class="legend-dot" style="background:#33415c"></span><span class="legend-name">موجودی</span><span class="legend-value">${fa(Math.round(balance / available * 100))}٪</span></div>`
+    ]);
+  } else {
+    legend.innerHTML = join([
+      ...expenses.map((expense,index) => {
+        const percent = Number(expense.total || 0) / available * 100;
+        return html`<div class="legend-row"><span class="legend-dot" style="background:${expense.color}"></span><span class="legend-name">${expense.category}</span><span class="legend-value">${fa(percent.toFixed(1))}٪ · ${fa(expense.total)} تومان</span></div>`;
+      }),
+      html`<div class="legend-row"><span class="legend-dot" style="background:#33415c"></span><span class="legend-name">موجودی باقی‌مانده</span><span class="legend-value">${fa((balance / available * 100).toFixed(1))}٪ · ${fa(balance)} تومان</span></div>`
+    ]);
+  }
 }
 function renderUnpaidUnitSummary(status) {
   const button = $('#unpaidUnitsButton'), count = $('#unpaidUnitCount');
@@ -123,7 +211,7 @@ export async function loadDashboard(which, period) {
   if (monthSelect) { monthSelect.innerHTML = join(periods.map(value => html`<option value="${value}">${periodLabel(value)}</option>`)); monthSelect.value = monthlyStatus.period; }
   const periodLabelNode = $('#finPeriodLabel');
   if (periodLabelNode) periodLabelNode.textContent = monthlyStatus.period ? periodLabel(monthlyStatus.period) : 'ماه جاری';
-  renderExpenseChart(distribution.monthly,'#expenseDonut','#expenseLegend','#expenseTotal','#monthlyFundBalance');
+  renderExpenseChart(distribution.monthly,'#expenseDonut','#expenseLegend','#expenseTotal','#monthlyFundBalance',true);
   renderExpenseChart(distribution.owner,'#ownerExpenseDonut','#ownerExpenseLegend','#ownerExpenseTotal','#ownerFundBalance');
   $('#expTitle').textContent = 'توزیع هزینه‌های صندوق جاری';
   $('#ownerExpTitle').textContent = 'توزیع هزینه‌های صندوق مالکانه';
