@@ -133,3 +133,21 @@ test('تقویم ماهانه و هفتگی تعطیلات قرمز و روید�
   assert.match(source, /isOfficialHoliday/);
   assert.match(css, /@keyframes calendarEventRing/);
 });
+
+
+test('اسلاید وضعیت مالی فشرده است و سه وضعیت پرداخت را در یک ردیف نشان می‌دهد', async () => {
+  const [html, pages, css] = await Promise.all([
+    readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
+    readFile(new URL('../public/js/pages.js', import.meta.url), 'utf8'),
+    readFile(new URL('../public/app.css', import.meta.url), 'utf8')
+  ]);
+  const start = html.indexOf('<article class="slide financial"');
+  const slide = html.slice(start, html.indexOf('</article>', start));
+  assert.doesNotMatch(slide, /شارژ قابل وصول|chargeTotal/, 'مبلغ قابل وصول از سربرگ حذف شده باشد');
+  for (const id of ['paidPct', 'pendingPct', 'unpaidPct']) assert.ok(slide.includes('id="' + id + '"'));
+  assert.match(css, /#carousel \.slide\.financial \.legend\{[\s\S]*?grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  assert.match(pages, /count\.textContent = c \? fa\(Number\.isFinite\(Number\(c\.unpaidUnits\)\) \? Number\(c\.unpaidUnits\) : units\.length\) : '—'/);
+  assert.match(pages, /button\.onclick = \(\) =>/);
+  assert.match(pages, /Array\.isArray\(c\?\.unpaidUnitNumbers\) \? c\.unpaidUnitNumbers : \[\]/);
+  assert.match(pages, /openModal\(.*واحدهای بدون پرداخت/);
+});
