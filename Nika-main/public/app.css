@@ -1277,3 +1277,30 @@ html[data-theme="light"] .weekly-event p{color:#687991}
   #carousel .slide[aria-label="توزیع هزینه‌های صندوق جاری"] .expense-legend-row{gap:4px;font-size:8px}
   #carousel .slide[aria-label="توزیع هزینه‌های صندوق جاری"] .expense-legend-row .legend-value{font-size:9px}
 }
+
+
+/* Owner fund dashboard: compact waterfall chart replacing the former expense donut */
+.owner-fund-slide{padding:8px 12px 7px;gap:0}
+.owner-fund-slide .slide-title{font-size:14px;line-height:1.35}
+.owner-fund-slide .fin-period-label{font-size:8px;margin-top:1px}
+.owner-fund-chart-wrap{position:relative;z-index:1;width:100%;height:98px;flex:0 0 98px;margin:0;direction:ltr}
+.owner-fund-chart{display:block;width:100%;height:88px;max-height:none;overflow:visible}
+.owner-gridline{stroke:#ffffff12;stroke-width:1;stroke-dasharray:2 4}
+.owner-axis-base{stroke:#ffffff35;stroke-width:1}
+.owner-axis-label{fill:#aab7ce;font:9px IRANYekanWeb,Tahoma,sans-serif}
+.owner-x-label{fill:#e0e7f5;font:9px IRANYekanWeb,Tahoma,sans-serif}
+.owner-bar-value{fill:#fff;font:700 8px IRANYekanWeb,Tahoma,sans-serif;paint-order:stroke;stroke:#1d2b43;stroke-width:2px;stroke-linejoin:round}
+.owner-expected-line{stroke:#e36f76;stroke-width:1.6;stroke-dasharray:4 3}
+.owner-expected-label{fill:#f18a90;font:700 8px IRANYekanWeb,Tahoma,sans-serif}
+.owner-chart-unit{direction:rtl;text-align:left;color:#9eacc4;font-size:8px;line-height:10px;margin-top:-1px}
+.owner-fund-summary{height:20px;min-height:20px;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:0 4px;direction:rtl}
+.owner-fund-summary>div{display:flex;flex-direction:row;align-items:center;gap:5px;min-width:0}
+.owner-fund-summary span{font-size:8px;color:#aebbd1;white-space:nowrap}
+.owner-fund-summary strong{font-size:9px;color:#f0f3fa;white-space:nowrap}
+.owner-debt-button{display:flex;align-items:center;gap:7px;margin-top:1px;width:100%;height:27px;min-height:27px;padding:0 8px;border-top:1px solid var(--line)}
+.owner-debt-button .summary-icon{display:grid;place-items:center;width:19px;height:19px;margin:0;color:#91a6ed}
+.owner-debt-button .summary-icon .nika-icon{width:17px;height:17px}
+.owner-debt-button .summary-label{font-size:9px}
+.owner-debt-button .summary-value{margin:0 0 0 auto;font-size:10px}
+.owner-debt-button:disabled{opacity:.55;cursor:default}
+@media(max-width:360px){.owner-fund-chart-wrap{height:96px;flex-basis:96px}.owner-fund-chart{height:86px}.owner-x-label{font-size:8px}}

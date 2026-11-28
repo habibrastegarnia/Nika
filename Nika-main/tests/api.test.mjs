@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../src/index.js';
 import { createDB } from './d1-shim.mjs';
+import { hashPassword, newSalt } from '../src/lib.js';
 
 const BASE = 'https://nika.test';
 const env = { DB: createDB(), JWT_SECRET: 'x'.repeat(40), BOOTSTRAP_KEY: 'setup-key-123', ENVIRONMENT: 'production', ALLOW_SELF_APPROVAL: 'false', INITIAL_PASSWORD_MODE: 'phone', ASSETS: { fetch: () => new Response('asset') } };
@@ -90,13 +91,22 @@ test('بدون کوکی/CSRF: درخواست رد می‌شود', async () => {
   assert.equal(badOrigin.status, 403);
 });
 
-test('ساخت کاربران: رمز موقت کارکنان و رمز اولیه شماره موبایل برای مالک/ساکن', async () => {
-  let r = await chair.post('/api/admin/users', { name: 'مدیر ساختمان', accountType: 'staff', phone: '09120000010', roles: ['executive'], reason: 'آزمون مجوز مدیریت کاربران' });
-  assert.equal(r.status, 201); assert.ok(r.data.tempPassword.length >= 12); ids.adminTemp = r.data.tempPassword; ids.adminId = r.data.id;
-  r = await chair.post('/api/admin/users', { name: 'مدیر مالی', accountType: 'staff', phone: '09120000011', roles: ['finance'], reason: 'آزمون مجوز مدیریت کاربران' });
-  ids.finTemp = r.data.tempPassword; ids.finId = r.data.id;
-  r = await chair.post('/api/admin/users', { name: 'مدیر اجرایی', accountType: 'staff', phone: '09120000012', roles: ['executive'], reason: 'آزمون مجوز مدیریت کاربران' });
-  ids.execTemp = r.data.tempPassword;
+test('ساخت کاربران: نقش مدیریتی به حساب واحدی مالک/ساکن واگذار می‌شود', async () => {
+  const seedStaff = async (name, phone, role) => {
+    const tempPassword = `Temporary-${role}-Password-2026`;
+    const salt = newSalt(), passwordHash = await hashPassword(tempPassword, salt), id = crypto.randomUUID();
+    await env.DB.prepare("INSERT INTO users(id,unit_id,account_type,name,phone,email,password_hash,password_salt,must_change_password) VALUES(?,NULL,'staff',?,?,NULL,?,?,1)")
+      .bind(id, name, phone, passwordHash, salt).run();
+    await env.DB.prepare('INSERT INTO user_roles(user_id,role) VALUES(?,?)').bind(id, role).run();
+    return { id, tempPassword };
+  };
+  const adminSeed = await seedStaff('مدیر ساختمان', '09120000010', 'executive');
+  ids.adminTemp = adminSeed.tempPassword; ids.adminId = adminSeed.id;
+  const financeSeed = await seedStaff('مدیر مالی', '09120000011', 'finance');
+  ids.finTemp = financeSeed.tempPassword; ids.finId = financeSeed.id;
+  const execSeed = await seedStaff('مدیر اجرایی', '09120000012', 'executive');
+  ids.execTemp = execSeed.tempPassword;
+  let r;
   for (const [unit, phone, type] of [['12', '09121111111', 'resident'], ['12', '09122222222', 'owner'], ['13', '09123333333', 'resident']]) {
     r = await chair.post('/api/admin/users', { name: `کاربر ${unit}-${type}`, accountType: type, unit: unit === '12' ? '۱۲' : unit, phone: phone.replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]), roles: [], reason: 'آزمون مجوز مدیریت کاربران' });
     assert.equal(r.status, 201, JSON.stringify(r.data)); ids[`${unit}-${type}`] = phone;
@@ -127,6 +137,24 @@ test('فعال‌سازی بقیه‌ی حساب‌ها', async () => {
   await activate(exec, 'staff', '09120000012', ids.execTemp, 'Exec-Pass-66666');
   await activate(own, 'owner', '09122222222', ids['12-owner'], 'Owner-Pass-7777', '12');
   await activate(res2, 'resident', '09123333333', ids['13-resident'], 'Resident2-Pass-8', '13');
+});
+
+test('خلاصه صندوق مالکانه و فهرست بدهکاران برای ساکنان، بدون افشای اطلاعات شخصی', async () => {
+  const charge = await chair.post('/api/finance/charges', {
+    fund: 'owner', period: '1405', amount: 9000000, title: 'آزمون شارژ مالکانه', unitNumbers: ['12']
+  });
+  assert.equal(charge.status, 201, JSON.stringify(charge.data));
+  const payment = await own.post('/api/transactions', {
+    fund: 'owner', kind: 'payment', amount: 1000000, reference: 'OWNER-FUND-TEST'
+  });
+  assert.equal(payment.status, 201, JSON.stringify(payment.data));
+  assert.equal((await fin.post(`/api/transactions/${payment.data.id}/decision`, { status: 'approved' })).status, 200);
+  const summary = await res1.get('/api/finance/owner-fund-status');
+  assert.equal(summary.status, 200);
+  assert.equal(summary.data.fund, 'owner');
+  assert.equal(summary.data.uncollected, 8000000);
+  assert.ok(summary.data.debtors.some(unit => unit.unitNumber === '12' && unit.balance === 8000000));
+  assert.deepEqual(Object.keys(summary.data.debtors[0]).sort(), ['balance', 'unitNumber']);
 });
 
 test('عنوان مالک/ساکن از تیک‌های نقش پایه و نقش فعال مدیریتی یکپارچه می‌آید', async () => {
@@ -366,6 +394,11 @@ test('درخواست پرداخت: ثبت، تأیید دومرحله‌ای، �
   assert.equal(dashboard.data.expenseTotal, 990000);
   assert.deepEqual({ ...dashboard.data.charges }, { units: 2, total: 8000000, paid: 3000000, paidUnits: 0, unpaid: 5000000, unpaidUnits: 2 });
   assert.equal((await res1.get('/api/dashboard?fund=owner')).status, 403);
+  const publicOwnerStatus = await res1.get('/api/finance/owner-fund-status');
+  assert.equal(publicOwnerStatus.status, 200, 'خلاصه و فهرست شماره واحدهای بدهکار صندوق مالکانه برای کاربران ساختمان عمومی است');
+  assert.equal(publicOwnerStatus.data.fund, 'owner');
+  assert.ok(publicOwnerStatus.data.debtors.some(unit => unit.unitNumber === '12' && unit.balance === 9000000));
+  assert.deepEqual(Object.keys(publicOwnerStatus.data.debtors[0]).sort(), ['balance', 'unitNumber'], 'اطلاعات شخصی نباید در فهرست بدهکاران عمومی باشد');
   assert.equal((await fin.get('/api/dashboard?fund=owner')).status, 200);
   assert.equal((await fin.get('/api/finance/balances?fund=monthly')).data.balances.length, 2);
   assert.equal((await res1.get('/api/finance/balances?fund=monthly')).status, 403);
