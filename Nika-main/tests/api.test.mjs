@@ -115,6 +115,44 @@ test('ساخت کاربران: نقش مدیریتی به حساب واحدی م
   assert.equal((await chair.post('/api/admin/users', { name: 'بد', accountType: 'staff', phone: '123', roles: ['finance'], reason: 'آزمون مجوز مدیریت کاربران' })).status, 400);
 });
 
+test('حساب مستقل سرایدار: ایجاد، ورود با نام کاربری، ویرایش نام کاربری، بازنشانی رمز و حذف امن', async () => {
+  const denied = await admin.post('/api/admin/caretakers', {
+    name: 'سرایدار غیرمجاز', phone: '09127770001', username: 'caretaker.denied', password: 'Caretaker-Pass-2026'
+  });
+  assert.equal(denied.status, 403);
+
+  const created = await chair.post('/api/admin/caretakers', {
+    name: 'سرایدار آزمایشی', phone: '09127770002', username: 'caretaker.test', password: 'Caretaker-Pass-2026'
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.data));
+  const row = await env.DB.prepare('SELECT unit_id,account_type,email,must_change_password FROM users WHERE id=?').bind(created.data.id).first();
+  assert.equal(row.unit_id, null, 'حساب سرایدار نباید به واحدی متصل باشد');
+  assert.equal(row.account_type, 'staff');
+  assert.equal(row.email, 'caretaker.test');
+  assert.equal(row.must_change_password, 1);
+  assert.deepEqual((await env.DB.prepare('SELECT role FROM user_roles WHERE user_id=?').bind(created.data.id).all()).results.map(x => x.role), ['caretaker']);
+
+  const list = await chair.get('/api/admin/users?q=caretaker.test');
+  assert.equal(list.status, 200);
+  assert.equal(list.data.users[0].username, 'caretaker.test');
+  const caretaker = new Client('caretaker');
+  assert.equal((await caretaker.login('staff', 'caretaker.test', 'Caretaker-Pass-2026')).status, 200);
+  assert.equal((await caretaker.get('/api/me')).data.user.must_change_password, true);
+  assert.equal((await caretaker.get('/api/admin/users')).status, 403, 'سرایدار نباید دسترسی مدیریت کاربران داشته باشد');
+
+  assert.equal((await chair.patch('/api/admin/users/' + created.data.id, { username: 'caretaker.new' })).status, 200);
+  assert.equal((await chair.post('/api/admin/users/' + created.data.id + '/reset-password', {
+    newPassword: 'Caretaker-New-Pass-2026', confirmPassword: 'Caretaker-New-Pass-2026'
+  })).status, 200);
+  assert.equal((await caretaker.get('/api/me')).status, 401, 'بازنشانی رمز باید نشست قبلی را باطل کند');
+  const newLogin = new Client('caretaker-new');
+  assert.equal((await newLogin.login('staff', 'caretaker.new', 'Caretaker-New-Pass-2026')).status, 200);
+  assert.equal((await chair.call('DELETE', '/api/admin/users/' + created.data.id, { reason: 'پایان همکاری سرایدار آزمایشی' })).status, 200);
+  assert.equal((await newLogin.get('/api/me')).status, 401, 'پس از حذف، نشست سرایدار باید باطل باشد');
+  const inactive = await env.DB.prepare('SELECT active FROM users WHERE id=?').bind(created.data.id).first();
+  assert.equal(inactive.active, 0, 'حذف باید به‌صورت غیرفعال‌سازی با حفظ سوابق باشد');
+});
+
 test('تغییر رمز اجباری: تا قبل از تغییر همه‌ی مسیرها بسته است', async () => {
   assert.equal((await res1.login('resident', '09121111111', ids['12-resident'], '12')).status, 200);
   const blocked = await res1.get('/api/notices'); assert.equal(blocked.status, 403); assert.equal(blocked.data.error, 'PASSWORD_CHANGE_REQUIRED');
