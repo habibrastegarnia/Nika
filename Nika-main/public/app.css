@@ -1277,3 +1277,25 @@ html[data-theme="light"] .weekly-event p{color:#687991}
   #carousel .slide[aria-label="توزیع هزینه‌های صندوق جاری"] .expense-legend-row{gap:4px;font-size:8px}
   #carousel .slide[aria-label="توزیع هزینه‌های صندوق جاری"] .expense-legend-row .legend-value{font-size:9px}
 }
+
+
+/* Owner fund dashboard: compact waterfall chart replacing the former expense donut */
+.owner-fund-slide{gap:3px}
+.owner-fund-chart-wrap{position:relative;z-index:1;width:100%;margin-top:2px;direction:ltr}
+.owner-fund-chart{display:block;width:100%;height:auto;max-height:184px;overflow:visible}
+.owner-gridline{stroke:#ffffff12;stroke-width:1;stroke-dasharray:2 4}
+.owner-axis-base{stroke:#ffffff35;stroke-width:1}
+.owner-axis-label{fill:#aab7ce;font:10px IRANYekanWeb,Tahoma,sans-serif}
+.owner-x-label{fill:#e0e7f5;font:10px IRANYekanWeb,Tahoma,sans-serif}
+.owner-bar-value{fill:#fff;font:700 9px IRANYekanWeb,Tahoma,sans-serif;paint-order:stroke;stroke:#1d2b43;stroke-width:2px;stroke-linejoin:round}
+.owner-expected-line{stroke:#e36f76;stroke-width:1.6;stroke-dasharray:4 3}
+.owner-expected-label{fill:#f18a90;font:700 9px IRANYekanWeb,Tahoma,sans-serif}
+.owner-chart-unit{direction:rtl;text-align:left;color:#9eacc4;font-size:9px;margin-top:-3px}
+.owner-fund-summary{display:flex;justify-content:space-between;gap:10px;padding:3px 4px 5px;direction:rtl}
+.owner-fund-summary>div{display:flex;flex-direction:column;gap:2px;min-width:0}
+.owner-fund-summary span{font-size:9px;color:#aebbd1}
+.owner-fund-summary strong{font-size:11px;color:#f0f3fa;white-space:nowrap}
+.owner-debt-button{margin-top:3px;width:100%;min-height:37px}
+.owner-debt-button .summary-icon{color:#91a6ed}
+.owner-debt-button:disabled{opacity:.55;cursor:default}
+@media(max-width:360px){.owner-fund-chart{max-height:172px}.owner-x-label{font-size:9px}.owner-bar-value{font-size:8px}}
