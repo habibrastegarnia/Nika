@@ -15,7 +15,7 @@ const DEMO_DATA = {
     charges: { units: 32, registeredUnits: 32, total: 48000000, paid: 36000000, pending: 3000000, unpaid: 9000000,
       paidUnits: 23, pendingUnits: 2, unpaidUnits: 7,
       paidUnitNumbers: ['101','102','103','104','201','202','203','204','301','302','303','304','401','402','403','404','501','502','503','504','601','602','603'],
-      pendingUnitNumbers: ['701','702'], unpaidUnitNumbers: ['703','704','801','802','803','804','601'] }
+      pendingUnitNumbers: ['701','702'], unpaidUnitNumbers: ['604','703','704','801','802','803','804'] }
   },
   distribution: { monthly: { expenses: [
     { category: 'قبوض و خدمات', total: 4200000 }, { category: 'حقوق و دستمزد', total: 6800000 },
