@@ -160,7 +160,7 @@ async function usersTab() {
         ], 'nika')}<p class="nika-footnote">حساب سرایدار به هیچ واحدی متصل نمی‌شود. رمز اولیه پس از نخستین ورود باید تغییر کند.</p><div class="nika-actions"><button class="nika-primary" type="submit">ساخت حساب سرایدار</button></div></form>`);
         onSubmit($('#uCaretakerNew', modal), async d => {
           if (d.password !== d.confirmPassword) throw new Error('رمز عبور و تکرار آن یکسان نیستند.');
-          await api('/admin/caretakers', { method: 'POST', body: { name: d.name, phone: d.phone, username: d.username, password: d.password } });
+          await api('/admin/caretakers', { method: 'POST', body: { name: d.name, phone: d.phone, username: d.username, password: d.password, confirmPassword: d.confirmPassword } });
           closeModal(); toast('حساب سرایدار ساخته شد؛ نام کاربری و رمز تعیین‌شده را در اختیار او بگذارید.'); reload();
         });
       };
