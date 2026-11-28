@@ -191,6 +191,61 @@ function renderCharges(d, monthlyStatus) {
   if (finNote) finNote.textContent = isMonthly ? 'مبنای محاسبه: مبلغ مصوب شارژ برای ۳۲ واحد' : 'درصدها بر اساس مبلغ شارژ؛ تعداد واحدها جداگانه محاسبه می‌شود';
   renderUnpaidUnitSummary(monthlyStatus);
 }
+
+function renderOwnerFundStatus(data) {
+  const chart = $('#ownerFundChart');
+  const button = $('#ownerDebtorsButton');
+  const count = $('#ownerDebtorCount');
+  if (!chart || !button || !count) return;
+  if (!data) {
+    chart.textContent = 'اطلاعات صندوق مالکانه در دسترس نیست';
+    button.disabled = true;
+    count.textContent = '—';
+    return;
+  }
+  const carry = Number(data.carryover || 0);
+  const receipts = Number(data.receipts || 0);
+  const expenses = Number(data.expenses || 0);
+  const actual = Number(data.actualBalance ?? (carry + receipts - expenses));
+  const expectedResources = Number(data.expectedResources ?? (carry + Number(data.approvedShare || 0)));
+  const expectedBalance = Number(data.expectedBalance ?? (expectedResources - expenses));
+  const maxValue = Math.max(100, expectedResources, carry + receipts, actual, 100);
+  const axisMax = Math.ceil(maxValue / 100) * 100;
+  const top = 25, base = 151, plotHeight = base - top;
+  const y = value => base - (Math.max(0, Number(value) || 0) / axisMax) * plotHeight;
+  const fmt = value => fa(Math.round(Number(value) || 0));
+  const tickStep = axisMax <= 500 ? 100 : Math.ceil(axisMax / 4 / 100) * 100;
+  const ticks = [];
+  for (let v = 0; v <= axisMax; v += tickStep) ticks.push(v);
+  if (ticks[ticks.length - 1] !== axisMax) ticks.push(axisMax);
+  const transferTop = y(carry), resourcesTop = y(carry + receipts), expenseTop = y(carry + receipts), expenseBottom = y(actual);
+  const balanceTop = y(actual);
+  const barW = 30;
+  const bar = (x, y1, y2, fill, label, cls='') => {
+    const h = Math.max(1, y2-y1);
+    return `<rect x="${x}" y="${y1}" width="${barW}" height="${h}" rx="6" fill="${fill}" class="${cls}"/><text x="${x+barW/2}" y="${y1+h/2+4}" text-anchor="middle" class="owner-bar-value">${label}</text>`;
+  };
+  const axis = ticks.map(v => `<g><line x1="43" y1="${y(v)}" x2="340" y2="${y(v)}" class="owner-gridline"/><text x="36" y="${y(v)+3}" text-anchor="end" class="owner-axis-label">${fmt(v)}</text></g>`).join('');
+  const transfer = bar(67, transferTop, base, '#4967a5', fmt(carry));
+  const resources = bar(139, resourcesTop, y(carry), '#82a5df', fmt(receipts)) + bar(139, y(carry), base, '#4967a5', fmt(carry));
+  const expense = bar(211, expenseTop, expenseBottom, '#d99a61', '−'+fmt(expenses));
+  const balance = bar(283, balanceTop, base, '#688ac8', fmt(actual));
+  const refs = `<line x1="132" y1="${y(expectedResources)}" x2="176" y2="${y(expectedResources)}" class="owner-expected-line"/><text x="154" y="${y(expectedResources)-5}" text-anchor="middle" class="owner-expected-label">${fmt(expectedResources)}</text><line x1="276" y1="${y(expectedBalance)}" x2="320" y2="${y(expectedBalance)}" class="owner-expected-line"/><text x="298" y="${y(expectedBalance)-5}" text-anchor="middle" class="owner-expected-label">${fmt(expectedBalance)}</text>`;
+  chart.innerHTML = `<svg class="owner-fund-chart" viewBox="0 0 360 190" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${axis}<line x1="43" y1="${base}" x2="340" y2="${base}" class="owner-axis-base"/>${refs}${transfer}${resources}${expense}${balance}<text x="82" y="170" text-anchor="middle" class="owner-x-label">انتقالی</text><text x="154" y="170" text-anchor="middle" class="owner-x-label">جمع منابع</text><text x="226" y="170" text-anchor="middle" class="owner-x-label">هزینه</text><text x="298" y="170" text-anchor="middle" class="owner-x-label">موجودی</text></svg><div class="owner-chart-unit">مبالغ: میلیون تومان</div>`;
+  $('#ownerFundYear').textContent = `سال ${fa(data.year)}`;
+  $('#ownerFundUncollected').textContent = `${toman(data.uncollected || 0)} تومان`;
+  $('#ownerFundActualBalance').textContent = `${toman(actual)} تومان`;
+  const debtors = Array.isArray(data.debtors) ? data.debtors : [];
+  count.textContent = `${fa(debtors.length)} واحد`;
+  button.disabled = false;
+  button.onclick = () => {
+    const rows = debtors.length
+      ? html`<div class="page-list">${debtors.map(unit => html`<div class="page-row"><div class="page-row-icon">${raw(iconMarkup('building-2'))}</div><div class="page-row-main"><strong>واحد ${fa(unit.unitNumber)}</strong><small>مانده بدهی صندوق مالکانه</small></div><div class="page-row-tail"><strong>${toman(unit.balance)} تومان</strong></div></div>` )}</div>`
+      : html`<div class="page-card"><div class="page-empty">در حال حاضر واحد بدهکار در صندوق مالکانه وجود ندارد.</div></div>`;
+    openModal('واحدهای بدهکار · صندوق مالکانه', rows);
+  };
+}
+
 function fillMonths(d) {
   const list = [...new Set(d.periods || [])];
   if (d.period && !list.includes(d.period)) list.unshift(d.period);
@@ -201,20 +256,20 @@ function fillMonths(d) {
 }
 export async function loadDashboard(which, period) {
   const requestedPeriod = period || $('#finMonth')?.value || curPeriod();
-  const [monthlyStatus, distribution] = await Promise.all([
+  const [monthlyStatus, ownerFundStatus] = await Promise.all([
     api(`/finance/monthly-status?period=${encodeURIComponent(requestedPeriod)}`),
-    api('/finance/expense-distribution')
+    api('/finance/owner-fund-status')
   ]);
   renderCharges({fund:'monthly',charges:monthlyStatus.charges}, monthlyStatus);
-  const periods = [...new Set([...(distribution.monthlyPeriods || []),monthlyStatus.period])].filter(Boolean);
   const monthSelect = $('#finMonth');
-  if (monthSelect) { monthSelect.innerHTML = join(periods.map(value => html`<option value="${value}">${periodLabel(value)}</option>`)); monthSelect.value = monthlyStatus.period; }
+  if (monthSelect) {
+    const periods = [...new Set([monthlyStatus.period, requestedPeriod].filter(Boolean))];
+    monthSelect.innerHTML = join(periods.map(value => html`<option value="${value}">${periodLabel(value)}</option>`));
+    monthSelect.value = monthlyStatus.period || requestedPeriod;
+  }
   const periodLabelNode = $('#finPeriodLabel');
   if (periodLabelNode) periodLabelNode.textContent = monthlyStatus.period ? periodLabel(monthlyStatus.period) : 'ماه جاری';
-  renderExpenseChart(distribution.monthly,'#expenseDonut','#expenseLegend','#expenseTotal','#monthlyFundBalance',true);
-  renderExpenseChart(distribution.owner,'#ownerExpenseDonut','#ownerExpenseLegend','#ownerExpenseTotal','#ownerFundBalance');
-  $('#expTitle').textContent = 'توزیع هزینه‌های صندوق جاری';
-  $('#ownerExpTitle').textContent = 'توزیع هزینه‌های صندوق مالکانه';
+  renderOwnerFundStatus(ownerFundStatus);
 }
 export async function loadLatestNotice() {
   const { notices } = await api('/notices?limit=3'), n = notices[0];
