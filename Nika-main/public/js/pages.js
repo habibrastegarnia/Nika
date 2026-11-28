@@ -539,7 +539,7 @@ export async function loadMonthlyDashboardCalendar() {
       showDayEvents(cell.dataset.monthDay);
     };
     const allButton = $('#weeklyCalendarAll');
-    if (allButton) allButton.onclick = () => open(() => calendarPage(y, m), { root: true });
+    if (allButton) allButton.onclick = () => { if (new URLSearchParams(location.search).get('demo') === '1') { toast('تقویم کامل در حالت نمایشی غیرفعال است.'); return; } open(() => calendarPage(y, m), { root: true }); };
   } catch (error) {
     rangeHost.textContent = 'تقویم ماهانه';
     host.innerHTML = '';
