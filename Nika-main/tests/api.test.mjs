@@ -135,6 +135,9 @@ test('حساب مستقل سرایدار: ایجاد، ورود با نام کا
   const list = await chair.get('/api/admin/users?q=caretaker.test');
   assert.equal(list.status, 200);
   assert.equal(list.data.users[0].username, 'caretaker.test');
+  const allUsers = await chair.get('/api/admin/users');
+  assert.equal(allUsers.status, 200);
+  assert.ok(allUsers.data.users.filter(u => !u.roles.includes('caretaker')).every(u => u.username === null), 'فهرست کاربران نباید ایمیل/نام کاربری سایر کاربران را افشا کند');
   const caretaker = new Client('caretaker');
   assert.equal((await caretaker.login('staff', 'caretaker.test', 'Caretaker-Pass-2026')).status, 200);
   assert.equal((await caretaker.get('/api/me')).data.user.must_change_password, true);
