@@ -99,41 +99,23 @@ test('تمام صفحات داخلی از همان پنجره شناور مشت�
 });
 
 
-test('تقویم ماهانه و هفتگی تعطیلات قرمز و رویداد بعدی را با حلقه سبز نشان می‌دهند', async () => {
+test('تقویم خانه ماهانه و تقویم اصلی روزهای رویداد را انتخاب‌پذیر نشان می‌دهند', async () => {
   const source = await readFile(new URL('../public/js/pages.js', import.meta.url), 'utf8');
-  const weeklyStart = source.indexOf('export async function loadWeeklyCalendar()');
-  const homeEnd = source.indexOf('export async function loadHome()', weeklyStart);
-  const monthStart = source.indexOf('export async function calendarPage(');
-  const monthEnd = source.indexOf('// ======================', monthStart + 40);
-  assert.ok(weeklyStart >= 0 && homeEnd > weeklyStart, 'تابع تقویم هفتگی باید وجود داشته باشد');
-  assert.ok(monthStart >= 0 && monthEnd > monthStart, 'تابع تقویم ماهانه باید وجود داشته باشد');
-  const weekly = source.slice(weeklyStart, homeEnd);
-  const monthly = source.slice(monthStart, monthEnd);
-  assert.match(weekly, /const buildingItems = allItems\.filter\(event => !String\(event\.id\)\.startsWith\('holiday:'\)\)/, 'فقط رویدادهای ثبت‌شده ساختمان در فهرست هفتگی باشند');
-  assert.match(monthly, /const buildingItems = items\.filter\(event => !String\(event\.id\)\.startsWith\('holiday:'\)\)/, 'مناسبت‌های تقویمی در فهرست رویدادهای ساختمان نمایش داده نشوند');
-  assert.match(weekly, /join\(\[\.\.\.dayLabels, \.\.\.dayCells\]\)/, 'نام روزها و شماره‌ها در دو ردیف جدا قرار گیرند');
-  assert.match(weekly, /host\.onclick = event =>/, 'رویداد فقط با کلیک روز انتخاب‌شده نمایش داده شود');
-  assert.match(weekly, /eventsHost\.innerHTML = ''/, 'فهرست رویدادها در شروع هفته خالی باشد');
-  assert.doesNotMatch(weekly, /weeklyItems\.slice\(0, 2\)/, 'رویدادها به‌صورت خودکار زیر تقویم نمایش داده نشوند');
-  assert.match(weekly, /const holidayDates = new Set\(allItems\.filter\(event => event\.isOfficialHoliday\)/);
-  assert.match(weekly, /\$\{holiday \? 'holiday' : ''\}/);
-  assert.match(weekly, /holidayDates\.has\(day\.key\) \|\| i === 6/, 'جمعه در نمای هفتگی تعطیل است');
-  assert.match(weekly, /\$\{pulse \? 'next-event' : ''\}/);
-  assert.match(monthly, /const holidayDays = new Set\(items\.filter\(event => event\.isOfficialHoliday\)/);
-  assert.match(monthly, /\$\{isHoliday \? 'holiday' : ''\}/);
-  assert.match(monthly, /holidayDays\.has\(d\) \|\| new Date\(start\.getTime\(\) \+ \(d - 1\) \* 864e5\)\.getUTCDay\(\) === 5/, 'جمعه در نمای ماهانه تعطیل است');
-  assert.match(monthly, /\$\{isNextEvent \? 'next-event' : ''\}/);
-  assert.match(monthly, /for \(let d = 1; d <= len; d\+\+\)/, 'نمای ماهانه فقط روزهای همان ماه را تولید کند');
-  assert.doesNotMatch(weekly + monthly, /class="event-dot/, 'نقطه رویداد باید با حلقه دور شماره روز جایگزین شده باشد');
+  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   const css = await readFile(new URL('../public/app.css', import.meta.url), 'utf8');
-  assert.match(css, /\.page-calendar span\.day-cell\.holiday \.day-number/);
-  assert.match(css, /\.page-calendar span\.day-cell\.next-event \.day-number/);
-  assert.match(css, /\.page-calendar span\.day-cell\.today \.day-number\{border-color:transparent/);
-  assert.match(css, /\.weekly \.weekly-calendar span\.day-cell\.today \.day-number\{border-color:transparent/);
-  assert.match(source, /isOfficialHoliday/);
-  assert.match(css, /@keyframes calendarEventRing/);
+  assert.match(html, /aria-label="تقویم ماهانه ساختمان"/);
+  assert.match(source, /export async function loadMonthlyDashboardCalendar\(\)/);
+  assert.match(source, /for \(let d = 1; d <= len; d\+\+\)/);
+  assert.match(source, /data-month-day=/);
+  assert.match(source, /host\.onclick = event =>/);
+  assert.match(source, /const holidayDays = new Set\(items\.filter\(event => event\.isOfficialHoliday\)/);
+  assert.match(source, /data-day=/);
+  assert.match(source, /dayCalendarHost\.onclick = event =>/);
+  assert.match(css, /\.weekly \.weekly-calendar span\.day-cell\.selected/);
+  assert.match(css, /\.weekly \.weekly-calendar span\.day-cell\.holiday \.day-number/);
+  assert.match(css, /\.weekly \.weekly-calendar span\.day-cell\.next-event \.day-number/);
+  assert.doesNotMatch(html, /تقویم هفتگی ساختمان/);
 });
-
 
 test('اسلاید وضعیت مالی فشرده است و سه وضعیت پرداخت را در یک ردیف نشان می‌دهد', async () => {
   const [html, pages, css] = await Promise.all([
