@@ -341,12 +341,14 @@ export async function loadMonthlyDashboardCalendar() {
     const month = `${y}-${String(m).padStart(2, '0')}`;
     const response = await api(`/events?month=${month}`);
     const items = Array.isArray(response?.items) ? response.items : [];
+    // مناسبت‌های تقویمی فقط در فهرست تقویم کامل نمایش داده می‌شوند؛
+    // در شبکه روزهای اسلاید، فقط رویدادهای ساختمان قابل مشاهده و انتخاب‌اند.
+    const buildingItems = items.filter(item => !String(item.id).startsWith('holiday:'));
     const byDate = new Map();
-    items.forEach(item => {
+    buildingItems.forEach(item => {
       if (!byDate.has(item.event_date)) byDate.set(item.event_date, []);
       byDate.get(item.event_date).push(item);
     });
-    const buildingItems = items.filter(item => !String(item.id).startsWith('holiday:'));
     const nextEvent = buildingItems
       .filter(item => item.event_date >= `${month}-${String(today.d).padStart(2, '0')}`)
       .sort((a, b) => a.event_date.localeCompare(b.event_date) || String(a.event_time || '').localeCompare(String(b.event_time || '')))[0];
@@ -371,7 +373,7 @@ export async function loadMonthlyDashboardCalendar() {
       const dayItems = byDate.get(key) || [];
       if (!dayItems.length) return;
       const day = Number(key.slice(8, 10));
-      eventsHost.innerHTML = join(dayItems.map(item => html`<div class="weekly-event"><div><strong>${item.title}</strong><small>${faN(day)} ${JM[m - 1]}${item.event_time ? ' · ' + normFa(item.event_time) : ''}${item.isOfficialHoliday ? ' · تعطیل رسمی' : item.isOccasion ? ' · مناسبت تقویمی' : ''}</small></div>${item.body ? html`<p>${item.body}</p>` : ''}</div>`));
+      eventsHost.innerHTML = join(dayItems.map(item => html`<div class="weekly-event"><strong>${item.title}</strong>${item.event_time ? html` <span>· ${normFa(item.event_time)}</span>` : ''}${item.body ? html`<p>${item.body}</p>` : ''}</div>`));
       host.querySelectorAll('[data-month-day]').forEach(cell => cell.classList.toggle('selected', cell.dataset.monthDay === key));
     };
     host.onclick = event => {
@@ -420,7 +422,8 @@ export async function calendarPage(y, m) {
   const canEdit = canManageCalendarEvents();
   const buildingItems = items.filter(event => !String(event.id).startsWith('holiday:'));
   // رویدادهای ساختمان و تعطیلات جداگانه برای نشانه‌گذاری روزها نگهداری می‌شوند.
-  const byDay = {}; items.forEach(e => (byDay[+e.event_date.slice(8, 10)] ||= []).push(e));
+  // مناسبت‌های تقویمی در فهرست پایین هستند، نه روی خانه‌های تقویم.
+  const byDay = {}; buildingItems.forEach(e => (byDay[+e.event_date.slice(8, 10)] ||= []).push(e));
   const holidayDays = new Set(items.filter(event => event.isOfficialHoliday).map(event => +event.event_date.slice(8, 10)));
   const todayKey = `${t.y}-${String(t.m).padStart(2, '0')}-${String(t.d).padStart(2, '0')}`;
   const clock = new Date(), nowTime = `${String(clock.getHours()).padStart(2, '0')}:${String(clock.getMinutes()).padStart(2, '0')}`;
@@ -463,7 +466,7 @@ export async function calendarPage(y, m) {
   const showCalendarDay = day => {
     const dayItems = byDay[day] || [];
     if (!dayEventsHost || !dayItems.length) return;
-    dayEventsHost.innerHTML = join(dayItems.map(item => html`<div class="weekly-event"><div><strong>${item.title}</strong><small>${faN(day)} ${JM[m - 1]}${item.event_time ? ' · ' + normFa(item.event_time) : ''}${item.isOfficialHoliday ? ' · تعطیل رسمی' : item.isOccasion ? ' · مناسبت تقویمی' : ''}</small></div>${item.body ? html`<p>${item.body}</p>` : ''}</div>`));
+    dayEventsHost.innerHTML = join(dayItems.map(item => html`<div class="weekly-event"><strong>${item.title}</strong>${item.event_time ? html` <span>· ${normFa(item.event_time)}</span>` : ''}${item.body ? html`<p>${item.body}</p>` : ''}</div>`));
     dayCalendarHost.querySelectorAll('[data-day]').forEach(cell => cell.classList.toggle('selected', Number(cell.dataset.day) === day));
   };
   if (dayCalendarHost) {
