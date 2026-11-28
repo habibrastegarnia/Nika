@@ -11,6 +11,7 @@ import './delegation.js';
 import './content.js';
 import './registration.js';
 import { runReminders } from './reminders.js';
+import { syncOfficialCalendar } from './calendar.js';
 
 const ALLOWED_WHILE_FORCED = ['/api/me', '/api/password', '/api/logout'];
 
@@ -82,7 +83,10 @@ async function handle(request, env, url) {
 
 export default {
   async scheduled(controller, env, ctx) {
-    ctx.waitUntil(runReminders(env).catch(e => console.error('finance reminders failed', e)));
+    ctx.waitUntil(Promise.allSettled([
+      runReminders(env).catch(e => console.error('finance reminders failed', e)),
+      syncOfficialCalendar(env.DB).catch(e => console.error('official calendar sync failed', e))
+    ]));
   },
   async fetch(request, env) {
     const url = new URL(request.url);
