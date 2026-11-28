@@ -31,7 +31,12 @@ test('تقویم رسمی از منبع سال منتشرشده دریافت و 
     },
     '/1405/events.json': {
       year: 1405, dataVersion: 'e1',
-      items: [{ id: 'e1', date: '1405-01-06', title: { fa: 'روز امید' }, isHoliday: false }]
+      items: [
+        { id: 'e1', date: '1405-01-06', title: { fa: 'روز امید' }, isHoliday: false },
+        { id: 'e2', date: '1405-01-07', title: { fa: 'روز دوم' }, isHoliday: false },
+        { id: 'e3', date: '1405-01-08', title: { fa: 'روز سوم' }, isHoliday: false },
+        { id: 'e4', date: '1405-01-09', title: { fa: 'روز چهارم' }, isHoliday: false }
+      ]
     }
   };
   const fetcher = async url => {
@@ -53,7 +58,12 @@ test('اگر سال بعد هنوز منتشر نشده باشد، داده‌ا
   const fetcher = async url => {
     const payload = url.endsWith('/meta.json') ? { years: [1405] }
       : url.endsWith('/holidays.json') ? { year: 1405, items: [{ date: '1405-01-01', title: { fa: 'نوروز' } }] }
-      : { year: 1405, items: [{ date: '1405-01-02', title: { fa: 'مناسبت' } }] };
+      : { year: 1405, items: [
+          { date: '1405-01-02', title: { fa: 'مناسبت یک' } },
+          { date: '1405-01-03', title: { fa: 'مناسبت دو' } },
+          { date: '1405-01-04', title: { fa: 'مناسبت سه' } },
+          { date: '1405-01-05', title: { fa: 'مناسبت چهار' } }
+        ] };
     return new Response(JSON.stringify(payload), { status: 200 });
   };
   const result = await syncOfficialCalendar(db, new Date('2026-11-28T12:00:00Z'), fetcher);
