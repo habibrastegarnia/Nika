@@ -1,17 +1,34 @@
 // راه‌اندازی برنامه: ورود، تغییر رمز اجباری، ناوبری اصلی، اسلایدر خانه
-import { api, setHooks } from './api.js?v=2';
+import { api, setHooks } from './api.js?v=3';
 import { S, can, canAny, isManager } from './state.js';
 import { $, $$, normDigits, fa } from './util.js?v=4';
 import { iconMarkup, applyIcons } from './icons.js?v=5';
 import { toast, initModal, initRouter, open, back, showHome, resetRouter, setNav } from './ui.js?v=6';
-import * as P from './pages.js?v=50';
+import * as P from './pages.js?v=51';
 import { showAdmin, hideAdmin, showResidentMode, adminAvailable } from './admin.js?v=39';
 
 let managerMode = false;
+const DEMO_MODE = new URLSearchParams(location.search).get('demo') === '1';
+function showDemoNotice() {
+  const banner = document.createElement('div');
+  banner.className = 'nika-demo-banner';
+  banner.innerHTML = '<span>حالت نمایشی · اطلاعات و ارقام ساختگی هستند · فقط مشاهده</span><button type="button">خروج</button>';
+  banner.querySelector('button').onclick = () => { location.href = '/'; };
+  $('.phone').prepend(banner);
+  $('#headerLogout').classList.add('nika-hide');
+}
+function demoUser() {
+  return { id: 'demo-user', unit_id: 'demo-unit-302', unit_number: '302', unit: { number: '302' },
+    account_type: 'owner', name: 'کاربر نمونه', phone: '', email: '', gender: 'unspecified',
+    must_change_password: false, has_avatar: false, roles: ['owner','resident'], delegatedRoles: [],
+    ownPerms: ['finance.monthly.read','finance.owner.read'], delegatedPerms: [],
+    perms: ['finance.monthly.read','finance.owner.read'] };
+}
 const show = id => { for (const s of ['#nikaGate', '#nikaForce']) $(s).classList.toggle('nika-hide', s !== id); $('.phone').classList.toggle('nika-hide', id !== '#app'); $('#nikaAdmin').classList.add('nika-hide'); };
 
 // ---------- ورود ----------
 function initGate() {
+  $('#nikaDemo').onclick = () => { location.href = '/?demo=1'; };
   $('#loginForm').onsubmit = async e => {
     e.preventDefault();
     const err = $('#loginError'), btn = $('#nikaLogin'); err.textContent = ''; btn.disabled = true;
@@ -97,7 +114,8 @@ function setupNav() {
   nav.style.gridTemplateColumns = '';
 }
 function initNav() {
-  $$('.nav-item').forEach(b => { if (b.id === 'admNavBtn') return; b.onclick = () => {
+  $('.nav-item').forEach(b => { if (b.id === 'admNavBtn') return; b.onclick = () => {
+    if (DEMO_MODE) { toast('در حالت نمایشی فقط داشبورد خانه قابل مشاهده است.'); return; }
     const n = b.dataset.nav;
     if (n === 'مالی' && managerMode) { open(() => showAdmin('finance'), { root: true }); return; }
     if (managerMode) hideAdmin();
@@ -107,14 +125,15 @@ function initNav() {
     else if (n === 'پیام‌ها') open(() => P.messagesPage(), { root: true });
   }; });
   $('#headerLogout').onclick = logout;
-  $('#hdrAvatar').onclick = () => open(P.profilePage, { root: true });
-  $$('.category[data-menu]').forEach(b => b.onclick = () => {
+  $('#hdrAvatar').onclick = () => { if (DEMO_MODE) { toast('صفحات داخلی در حالت نمایشی غیرفعال هستند.'); return; } open(P.profilePage, { root: true }); };
+  $('.category[data-menu]').forEach(b => b.onclick = () => {
+    if (DEMO_MODE) { toast('صفحات داخلی در حالت نمایشی غیرفعال هستند.'); return; }
     if (managerMode) { hideAdmin(); $('#pageView').classList.remove('nika-dashboard-hidden'); }
     const m = b.dataset.menu;
     open({ rules: P.rulesPage, requests: P.requestsPage, calendar: () => P.calendarPage(), resolutions: P.resolutionsPage }[m], { root: true });
   });
-  $('#boardAll').onclick = () => open(P.boardPage, { root: true });
-  $('#noticeAll').onclick = () => open(P.publicMessagesPage, { root: true });
+  $('#boardAll').onclick = () => { if (DEMO_MODE) { toast('صفحات داخلی در حالت نمایشی غیرفعال هستند.'); return; } open(P.boardPage, { root: true }); };
+  $('#noticeAll').onclick = () => { if (DEMO_MODE) { toast('صفحات داخلی در حالت نمایشی غیرفعال هستند.'); return; } open(P.publicMessagesPage, { root: true }); };
   $('#finMonth').onchange = e => P.loadDashboard('fin', e.target.value).catch(x => toast(x.message));
   document.addEventListener('nika:logout', logout);
   document.addEventListener('nika:admin', e => open(() => showAdmin(e.detail), { root: true }));
@@ -239,8 +258,13 @@ async function boot() {
     authLost: () => { if (S.user) { S.user = null; resetRouter(); show('#nikaGate'); $('#loginError').textContent = 'نشست شما پایان یافت؛ دوباره وارد شوید.'; } },
     forcePassword
   });
-  try { const { user } = await api('/me'); await enter(user); }
-  catch { show('#nikaGate'); }
+  if (DEMO_MODE) {
+    showDemoNotice();
+    await enter(demoUser());
+  } else {
+    try { const { user } = await api('/me'); await enter(user); }
+    catch { show('#nikaGate'); }
+  }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
 boot();
