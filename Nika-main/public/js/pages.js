@@ -203,12 +203,13 @@ function renderOwnerFundStatus(data) {
     count.textContent = '—';
     return;
   }
-  const carry = Number(data.carryover || 0);
-  const receipts = Number(data.receipts || 0);
-  const expenses = Number(data.expenses || 0);
-  const actual = Number(data.actualBalance ?? (carry + receipts - expenses));
-  const expectedResources = Number(data.expectedResources ?? (carry + Number(data.approvedShare || 0)));
-  const expectedBalance = Number(data.expectedBalance ?? (expectedResources - expenses));
+  const toMillions = value => Number(value || 0) / 1000000;
+  const carry = toMillions(data.carryover);
+  const receipts = toMillions(data.receipts);
+  const expenses = toMillions(data.expenses);
+  const actual = toMillions(data.actualBalance ?? (Number(data.carryover || 0) + Number(data.receipts || 0) - Number(data.expenses || 0)));
+  const expectedResources = toMillions(data.expectedResources ?? (Number(data.carryover || 0) + Number(data.approvedShare || 0)));
+  const expectedBalance = toMillions(data.expectedBalance ?? (Number(data.expectedResources || 0) - Number(data.expenses || 0)));
   const maxValue = Math.max(100, expectedResources, carry + receipts, actual, 100);
   const axisMax = Math.ceil(maxValue / 100) * 100;
   const top = 25, base = 151, plotHeight = base - top;
@@ -234,7 +235,7 @@ function renderOwnerFundStatus(data) {
   chart.innerHTML = `<svg class="owner-fund-chart" viewBox="0 0 360 190" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${axis}<line x1="43" y1="${base}" x2="340" y2="${base}" class="owner-axis-base"/>${refs}${transfer}${resources}${expense}${balance}<text x="82" y="170" text-anchor="middle" class="owner-x-label">انتقالی</text><text x="154" y="170" text-anchor="middle" class="owner-x-label">جمع منابع</text><text x="226" y="170" text-anchor="middle" class="owner-x-label">هزینه</text><text x="298" y="170" text-anchor="middle" class="owner-x-label">موجودی</text></svg><div class="owner-chart-unit">مبالغ: میلیون تومان</div>`;
   $('#ownerFundYear').textContent = `سال ${fa(data.year)}`;
   $('#ownerFundUncollected').textContent = `${toman(data.uncollected || 0)} تومان`;
-  $('#ownerFundActualBalance').textContent = `${toman(actual)} تومان`;
+  $('#ownerFundActualBalance').textContent = `${toman(data.actualBalance || 0)} تومان`;
   const debtors = Array.isArray(data.debtors) ? data.debtors : [];
   count.textContent = `${fa(debtors.length)} واحد`;
   button.disabled = false;
