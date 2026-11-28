@@ -99,7 +99,8 @@ function renderCharges(d, monthlyStatus) {
   $('#unpaidDetail').textContent = `${fa(c.unpaidUnits || 0)} واحد · ${fa(c.unpaid ?? Math.max(0, total - paid - pending))} تومان`;
   $('#pendingLegend').style.display = isMonthly ? '' : 'none';
   $('#unpaidLabel').textContent = isMonthly ? 'پرداخت ثبت‌نشده' : 'وصول‌نشده';
-  $('#finNote').textContent = isMonthly ? 'مبنای محاسبه: مبلغ مصوب شارژ برای ۳۲ واحد' : 'درصدها بر اساس مبلغ شارژ؛ تعداد واحدها جداگانه محاسبه می‌شود';
+  const finNote = $('#finNote');
+  if (finNote) finNote.textContent = isMonthly ? 'مبنای محاسبه: مبلغ مصوب شارژ برای ۳۲ واحد' : 'درصدها بر اساس مبلغ شارژ؛ تعداد واحدها جداگانه محاسبه می‌شود';
   renderUnpaidUnitSummary(monthlyStatus);
 }
 function fillMonths(d) {
