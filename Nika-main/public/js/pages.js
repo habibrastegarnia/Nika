@@ -265,7 +265,7 @@ export async function loadDashboard(which, period) {
   renderCharges({fund:'monthly',charges:monthlyStatus.charges}, monthlyStatus);
   const monthSelect = $('#finMonth');
   if (monthSelect) {
-    const periods = [...new Set([monthlyStatus.period, requestedPeriod].filter(Boolean))];
+    const periods = [...new Set([...(distribution.monthlyPeriods || []), monthlyStatus.period, requestedPeriod].filter(Boolean))];
     monthSelect.innerHTML = join(periods.map(value => html`<option value="${value}">${periodLabel(value)}</option>`));
     monthSelect.value = monthlyStatus.period || requestedPeriod;
   }
