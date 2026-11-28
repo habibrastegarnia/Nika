@@ -1141,3 +1141,53 @@ html[data-theme="light"] .weekly-event p{color:#687991}
   min-width:0;
   white-space:nowrap;
 }
+
+
+/* Dashboard carousel: enforce a true compact 195px frame on every slide */
+#carousel{
+  height:195px;
+  min-height:195px;
+  max-height:195px;
+  overflow:hidden;
+}
+#carousel>.track{
+  height:100%;
+  min-height:0;
+  align-items:stretch;
+}
+#carousel>.track>.slide{
+  height:195px;
+  min-height:195px;
+  max-height:195px;
+  box-sizing:border-box;
+  padding:8px 12px 7px;
+  overflow:hidden;
+}
+#carousel .slide-head{flex:0 0 auto}
+#carousel .slide-body{
+  flex:1 1 0;
+  min-height:0;
+  margin-top:5px;
+  overflow:hidden;
+}
+#carousel .slide .donut-wrap{max-width:104px}
+#carousel .slide .legend{gap:5px}
+#carousel .slide .total{font-size:9px}
+#carousel .slide .total strong{font-size:12px}
+#carousel .slide-controls{margin-top:7px}
+#carousel .slide.board .slide-body{margin-top:5px}
+#carousel .slide.board .board-card{height:112px;min-height:0}
+#carousel .slide.board .board-content{padding:6px 8px}
+#carousel .slide.board .board-title{font-size:12px;margin:4px 0 3px;line-height:1.45}
+#carousel .slide.board .board-text{font-size:10px;line-height:1.5;overflow:hidden}
+#carousel .slide.board .board-bottom{margin-top:4px;font-size:9px}
+#carousel .slide.board .tap-note{display:none}
+#carousel .slide.weekly .weekly-calendar{margin:5px 0 4px;gap:2px}
+#carousel .slide.weekly .weekly-calendar span.dow{min-height:13px;font-size:8px}
+#carousel .slide.weekly .weekly-calendar span.day-cell{height:21px;min-height:21px;gap:0;border-radius:5px}
+#carousel .slide.weekly .weekly-calendar .day-number{width:18px;height:18px;font-size:9px}
+#carousel .slide.weekly .weekly-events{min-height:0;max-height:35px;overflow:auto;gap:2px}
+#carousel .slide.weekly .weekly-event{font-size:9px;line-height:1.35}
+@media(max-width:360px){
+  #carousel>.track>.slide{height:195px;min-height:195px;max-height:195px}
+}
