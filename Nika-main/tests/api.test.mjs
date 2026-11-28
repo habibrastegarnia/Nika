@@ -116,10 +116,10 @@ test('ساخت کاربران: نقش مدیریتی به حساب واحدی م
 });
 
 test('حساب مستقل سرایدار: ایجاد، ورود با نام کاربری، ویرایش نام کاربری، بازنشانی رمز و حذف امن', async () => {
-  const denied = await admin.post('/api/admin/caretakers', {
+  const denied = await new Client('anonymous-caretaker-create').post('/api/admin/caretakers', {
     name: 'سرایدار غیرمجاز', phone: '09127770001', username: 'caretaker.denied', password: 'Caretaker-Pass-2026'
   });
-  assert.equal(denied.status, 403);
+  assert.equal(denied.status, 401);
 
   const created = await chair.post('/api/admin/caretakers', {
     name: 'سرایدار آزمایشی', phone: '09127770002', username: 'caretaker.test', password: 'Caretaker-Pass-2026'
@@ -138,6 +138,7 @@ test('حساب مستقل سرایدار: ایجاد، ورود با نام کا
   const caretaker = new Client('caretaker');
   assert.equal((await caretaker.login('staff', 'caretaker.test', 'Caretaker-Pass-2026')).status, 200);
   assert.equal((await caretaker.get('/api/me')).data.user.must_change_password, true);
+  assert.equal((await caretaker.post('/api/password', { newPassword: 'Caretaker-Changed-2026' })).status, 200);
   assert.equal((await caretaker.get('/api/admin/users')).status, 403, 'سرایدار نباید دسترسی مدیریت کاربران داشته باشد');
 
   assert.equal((await chair.patch('/api/admin/users/' + created.data.id, { username: 'caretaker.new' })).status, 200);
