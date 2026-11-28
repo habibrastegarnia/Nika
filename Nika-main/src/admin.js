@@ -37,6 +37,9 @@ R('POST', '/api/admin/caretakers', { perm: 'users.manage' }, async c => {
   const username = str(x.username, { max: 40, field: 'نام کاربری' }).toLowerCase();
   if (!/^[a-z0-9][a-z0-9._-]{2,39}$/.test(username)) throw err(400, 'INVALID_USERNAME', 'نام کاربری باید ۳ تا ۴۰ نویسه و فقط شامل حروف انگلیسی، عدد، نقطه، خط تیره یا زیرخط باشد');
   const password = x.password;
+  if (typeof password !== 'string' || typeof x.confirmPassword !== 'string' || password !== x.confirmPassword) {
+    throw err(400, 'PASSWORD_CONFIRMATION', 'رمز عبور و تکرار آن یکسان نیستند');
+  }
   const problem = passwordProblem(password, phone);
   if (problem) throw err(400, 'WEAK_PASSWORD', problem);
   if (await c.db.prepare("SELECT id FROM users WHERE lower(email)=lower(?)").bind(username).first()) throw err(409, 'USERNAME_EXISTS', 'این نام کاربری قبلاً استفاده شده است');
