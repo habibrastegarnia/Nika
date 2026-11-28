@@ -18,15 +18,40 @@ const extrasOnly = roles => roles.filter(r => EXTRA_ROLES.includes(r));
 R('GET', '/api/admin/users', { perm: 'users.read' }, async c => {
   const q = (c.url.searchParams.get('q') || '').trim().slice(0, 50), like = `%${q}%`;
   const r = await c.db.prepare(
-    `SELECT u.id,u.name,u.phone,u.secondary_phone,u.gender,u.account_type,u.active,u.must_change_password,u.contract_start_date,u.contract_end_date,u.created_at,n.unit_number unit,
+    `SELECT u.id,u.name,u.phone,CASE WHEN EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id=u.id AND ur.role='caretaker') THEN u.email ELSE NULL END username,u.secondary_phone,u.gender,u.account_type,u.active,u.must_change_password,u.contract_start_date,u.contract_end_date,u.created_at,n.unit_number unit,
             (SELECT GROUP_CONCAT(role) FROM user_roles WHERE user_id=u.id) roles
      FROM users u LEFT JOIN units n ON n.id=u.unit_id
-     WHERE (?='' OR u.name LIKE ? OR u.phone LIKE ? OR n.unit_number LIKE ?)
-     ORDER BY u.created_at DESC LIMIT 500`).bind(q, like, like, like).all();
+     WHERE (?='' OR u.name LIKE ? OR u.phone LIKE ? OR COALESCE(u.email,'') LIKE ? OR n.unit_number LIKE ?)
+     ORDER BY u.created_at DESC LIMIT 500`).bind(q, like, like, like, like).all();
   return reply({
     users: r.results.map(u => ({ ...u, active: !!u.active, must_change_password: !!u.must_change_password, roles: (u.roles || '').split(',').filter(Boolean) })),
     assignable: assignableExtraRoles(c.user)
   });
+});
+
+R('POST', '/api/admin/caretakers', { perm: 'users.manage' }, async c => {
+  if (!can(c.user, 'roles.assign')) throw err(403, 'FORBIDDEN', 'ایجاد حساب سرایدار فقط در اختیار رئیس هیئت‌مدیره است');
+  const x = await readJson(c.request);
+  const name = str(x.name, { max: 100, field: 'نام' });
+  const phone = phoneOrFail(x.phone);
+  const username = str(x.username, { max: 40, field: 'نام کاربری' }).toLowerCase();
+  if (!/^[a-z0-9][a-z0-9._-]{2,39}$/.test(username)) throw err(400, 'INVALID_USERNAME', 'نام کاربری باید ۳ تا ۴۰ نویسه و فقط شامل حروف انگلیسی، عدد، نقطه، خط تیره یا زیرخط باشد');
+  const password = x.password;
+  if (typeof password !== 'string' || typeof x.confirmPassword !== 'string' || password !== x.confirmPassword) {
+    throw err(400, 'PASSWORD_CONFIRMATION', 'رمز عبور و تکرار آن یکسان نیستند');
+  }
+  const problem = passwordProblem(password, phone);
+  if (problem) throw err(400, 'WEAK_PASSWORD', problem);
+  if (await c.db.prepare("SELECT id FROM users WHERE lower(email)=lower(?)").bind(username).first()) throw err(409, 'USERNAME_EXISTS', 'این نام کاربری قبلاً استفاده شده است');
+  if (await c.db.prepare("SELECT id FROM users WHERE unit_id IS NULL AND account_type='staff' AND phone=?").bind(phone).first()) throw err(409, 'PHONE_EXISTS', 'این شماره موبایل قبلاً برای حساب مستقلی ثبت شده است');
+  const uid = crypto.randomUUID(), salt = newSalt(), ph = await hashPassword(password, salt);
+  await c.db.batch([
+    c.db.prepare("INSERT INTO users(id,unit_id,account_type,name,phone,email,password_hash,password_salt,must_change_password) VALUES(?,NULL,'staff',?,?,?,?,?,1)")
+      .bind(uid, name, phone, username, ph, salt),
+    c.db.prepare("INSERT INTO user_roles(user_id,role) VALUES(?,'caretaker')").bind(uid)
+  ]);
+  await audit(c.db, c.user.id, 'user.create_caretaker', 'user', uid, { username, role: 'caretaker' }, { ...(c.user.activeRole ? { actorRole: c.user.activeRole } : {}) });
+  return reply({ ok: true, id: uid, mustChangePassword: true }, 201);
 });
 
 R('POST', '/api/admin/users', { perm: 'users.manage' }, async c => {
@@ -40,6 +65,7 @@ R('POST', '/api/admin/users', { perm: 'users.manage' }, async c => {
   const contractEndDate = x.contractEndDate ? jdate(x.contractEndDate, '-') : null;
   if (contractStartDate && contractEndDate && contractEndDate < contractStartDate) throw err(400, 'INVALID_CONTRACT_DATES', 'تاریخ پایان قرارداد نمی‌تواند قبل از تاریخ شروع باشد');
   const extras = validateExtras(c.user, x.roles ?? []);
+  if (extras.includes('caretaker')) throw err(400, 'CARETAKER_STANDALONE', 'برای ایجاد حساب سرایدار از گزینه اختصاصی افزودن سرایدار استفاده کنید');
   if (extras.includes('system_admin') && (accountType !== 'staff' || extras.length !== 1)) throw err(400, 'SYSTEM_ADMIN_MUST_BE_STANDALONE', 'مدیر سامانه باید یک حساب مستقل و بدون نقش مدیریتی دیگر باشد');
   if (accountType === 'staff' && !extras.length) throw err(400, 'ROLE_REQUIRED', 'برای حساب مدیر/کارکنان حداقل یک نقش انتخاب کنید');
   const storedType = accountType === 'both' ? 'owner' : accountType;
@@ -69,6 +95,9 @@ async function targetOrFail(c) {
   if (!t) throw err(404, 'NOT_FOUND', 'کاربر پیدا نشد');
   t.roles = await rolesOf(c.db, t.id);
   if (!canManageTarget(c.user, t.roles)) throw err(403, 'FORBIDDEN', 'اجازه‌ی مدیریت این حساب را ندارید');
+  if (t.roles.includes('caretaker') && (!can(c.user, 'roles.assign') || t.account_type !== 'staff' || t.roles.length !== 1)) {
+    throw err(403, 'FORBIDDEN', 'مدیریت حساب سرایدار فقط در اختیار رئیس هیئت‌مدیره است');
+  }
   return t;
 }
 async function otherActiveChairs(db, exceptId) {
@@ -84,6 +113,14 @@ R('PATCH', '/api/admin/users/:id', { perm: 'users.manage' }, async c => {
     x.roles[0] === 'system_admin' && await otherActiveChairs(c.db, t.id) > 0;
   if (self && ('active' in x || ('roles' in x && !selfRoleHandoff))) throw err(400, 'SELF_CHANGE', 'تغییر نقش یا وضعیت حساب خودتان مجاز نیست؛ فقط تبدیل رئیس به مدیر سامانه با وجود رئیس جایگزین امکان‌پذیر است');
   if ('name' in x) { sets.push('name=?'); vals.push(str(x.name, { max: 100, field: 'نام' })); }
+  if ('username' in x) {
+    if (!(t.account_type === 'staff' && t.roles.length === 1 && t.roles[0] === 'caretaker')) throw err(400, 'INVALID_FIELD', 'تغییر نام کاربری فقط برای حساب سرایدار مجاز است');
+    const username = str(x.username, { max: 40, field: 'نام کاربری' }).toLowerCase();
+    if (!/^[a-z0-9][a-z0-9._-]{2,39}$/.test(username)) throw err(400, 'INVALID_USERNAME', 'نام کاربری باید ۳ تا ۴۰ نویسه و فقط شامل حروف انگلیسی، عدد، نقطه، خط تیره یا زیرخط باشد');
+    const duplicate = await c.db.prepare('SELECT id FROM users WHERE lower(email)=lower(?) AND id!=?').bind(username, t.id).first();
+    if (duplicate) throw err(409, 'USERNAME_EXISTS', 'این نام کاربری قبلاً استفاده شده است');
+    sets.push('email=?'); vals.push(username);
+  }
   if ('contractStartDate' in x || 'contractEndDate' in x) {
     const current = await c.db.prepare('SELECT contract_start_date,contract_end_date FROM users WHERE id=?').bind(t.id).first();
     const start = 'contractStartDate' in x ? (x.contractStartDate ? jdate(x.contractStartDate, '-') : null) : current.contract_start_date;
@@ -114,8 +151,10 @@ R('PATCH', '/api/admin/users/:id', { perm: 'users.manage' }, async c => {
     for (const role of additions) stmts.push(c.db.prepare('INSERT OR IGNORE INTO user_roles(user_id,role) VALUES(?,?)').bind(t.id, role));
   }
   if ('roles' in x) {
+    if (t.roles.includes('caretaker')) throw err(400, 'CARETAKER_ROLE_LOCKED', 'نقش اختصاصی سرایدار از این مسیر قابل تغییر نیست');
     if (!can(c.user, 'roles.assign')) throw err(403, 'ROLE_ASSIGN_FORBIDDEN', 'تغییر نقش‌های مدیریتی فقط در اختیار رئیس هیئت‌مدیره است');
     const extras = validateExtras(c.user, x.roles);
+    if (extras.includes('caretaker')) throw err(400, 'CARETAKER_STANDALONE', 'نقش سرایدار فقط به حساب مستقل سرایدار اختصاص دارد');
     if (extras.includes('system_admin') && (t.account_type !== 'staff' || extras.length !== 1)) throw err(400, 'SYSTEM_ADMIN_MUST_BE_STANDALONE', 'مدیر سامانه باید یک حساب مستقل و بدون نقش مدیریتی دیگر باشد');
     if (t.account_type === 'staff' && !extras.length) throw err(400, 'ROLE_REQUIRED', 'حساب مدیر/کارکنان باید حداقل یک نقش داشته باشد');
     if (t.roles.includes('chair') && !extras.includes('chair') && !await otherActiveChairs(c.db, t.id)) throw err(400, 'LAST_CHAIR', 'حداقل یک رئیس فعال باید باقی بماند');
@@ -131,7 +170,8 @@ R('PATCH', '/api/admin/users/:id', { perm: 'users.manage' }, async c => {
 R('POST', '/api/admin/users/:id/reset-password', { perm: 'users.manage' }, async c => {
   const t = await targetOrFail(c);
   if (t.id === c.user.id) throw err(400, 'SELF_CHANGE', 'رمز خودتان را از بخش تنظیمات تغییر دهید');
-  if (t.account_type === 'staff' || t.roles.includes('system_admin')) throw err(403, 'PROTECTED_ACCOUNT', 'حساب مستقل مدیر سامانه از بازنشانی رمز کاربران ساختمان مستثنا است');
+  const isCaretaker = t.account_type === 'staff' && t.roles.length === 1 && t.roles[0] === 'caretaker';
+  if ((t.account_type === 'staff' && !isCaretaker) || t.roles.includes('system_admin')) throw err(403, 'PROTECTED_ACCOUNT', 'حساب مستقل مدیر سامانه از بازنشانی رمز کاربران ساختمان مستثنا است');
   const x = await readJson(c.request);
   if (typeof x.newPassword !== 'string' || typeof x.confirmPassword !== 'string' || x.newPassword !== x.confirmPassword) {
     throw err(400, 'PASSWORD_CONFIRMATION', 'رمز جدید و تکرار آن یکسان نیستند');
@@ -156,7 +196,18 @@ R('POST', '/api/admin/users/:id/reset-password', { perm: 'users.manage' }, async
 // مسیر قدیمی غیرفعال‌سازی بسته است؛ حذف سه‌روزه فقط پس از آماده‌شدن گردش‌کار امن فعال می‌شود.
 R('DELETE', '/api/admin/users/:id', { perm: 'users.delete' }, async c => {
   if (!can(c.user, 'roles.assign')) throw err(403, 'FORBIDDEN', 'حذف کاربران فقط در اختیار رئیس هیئت‌مدیره است');
-  throw err(410, 'DELETE_WORKFLOW_NOT_READY', 'قابلیت حذف سه‌روزه و بازیابی هنوز فعال نشده است');
+  const t = await targetOrFail(c);
+  if (t.account_type !== 'staff' || t.roles.length !== 1 || t.roles[0] !== 'caretaker') {
+    throw err(410, 'DELETE_WORKFLOW_NOT_READY', 'حذف سایر حساب‌ها تا آماده‌شدن گردش‌کار امن حذف و بازیابی فعال نیست');
+  }
+  const x = await readJson(c.request);
+  const reason = str(x.reason, { max: 500, field: 'دلیل حذف' });
+  await c.db.batch([
+    c.db.prepare('UPDATE users SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(t.id),
+    c.db.prepare('DELETE FROM sessions WHERE user_id=?').bind(t.id)
+  ]);
+  await audit(c.db, c.user.id, 'user.caretaker_deactivate', 'user', t.id, {}, { actorRole: c.user.activeRole || 'chair', reason });
+  return reply({ ok: true, deactivated: true });
 });
 
 // بازنشانی کامل داده‌های دوره آزمایشی؛ فقط مدیر سامانه مستقل مجاز است.

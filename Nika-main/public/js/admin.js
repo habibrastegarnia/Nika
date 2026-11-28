@@ -106,7 +106,7 @@ const reload = () => { closeModal(); return loadTab(); };
 const act = (box, sel, fn) => $$(sel, box).forEach(b => b.onclick = () => fn(b).catch(e => toast(e.message)));
 
 // ====================== کاربران ======================
-const EXTRA_OPTS = ['chair', 'finance', 'board', 'executive', 'system_admin', 'caretaker'].map(r => [r, ROLE_FA[r]]);
+const EXTRA_OPTS = ['chair', 'finance', 'board', 'executive', 'system_admin'].map(r => [r, ROLE_FA[r]]);
 const UNIT_OPTIONS = Array.from({ length: 8 }, (_, floor) => Array.from({ length: 4 }, (_, n) => { const unit = `${floor + 1}0${n + 1}`; return [unit, unit]; })).flat();
 async function usersTab() {
   const { users, assignable } = await api('/admin/users'), opts = EXTRA_OPTS.filter(([r]) => assignable.includes(r));
@@ -126,9 +126,12 @@ async function usersTab() {
     html: html`<div class="nika-admincard">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px">
         <h3 style="margin:0">فهرست کاربران</h3>
-        <button type="button" id="uAdd" class="nika-secondary sm" ${canManageUsers ? '' : 'disabled'} style="display:inline-flex;align-items:center;gap:7px;opacity:${canManageUsers ? '1' : '.45'};cursor:${canManageUsers ? 'pointer' : 'not-allowed'}">
-          <span style="color:#36C98F;display:inline-flex">${raw(iconMarkup('user-round-plus'))}</span><span>ثبت کاربر جدید</span>
-        </button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" id="uAdd" class="nika-secondary sm" ${canManageUsers ? '' : 'disabled'} style="display:inline-flex;align-items:center;gap:7px;opacity:${canManageUsers ? '1' : '.45'};cursor:${canManageUsers ? 'pointer' : 'not-allowed'}">
+            <span style="color:#36C98F;display:inline-flex">${raw(iconMarkup('user-round-plus'))}</span><span>ثبت کاربر جدید</span>
+          </button>
+          ${canAssignRoles ? html`<button type="button" id="uCaretakerAdd" class="nika-secondary sm" style="display:inline-flex;align-items:center;gap:7px"><span style="color:#36C98F;display:inline-flex">${raw(iconMarkup('hard-hat'))}</span><span>افزودن سرایدار</span></button>` : ''}
+        </div>
       </div>
       <input class="nika-input" id="uSearch" placeholder="جست‌وجوی نام، شماره یا واحد">
       <div class="nika-users" id="uList">${users.length ? users.map(userCard) : empty('کاربری ثبت نشده است.')}</div>
@@ -146,27 +149,44 @@ async function usersTab() {
           closeModal(); toast('حساب ساخته شد؛ نام کاربری شماره واحد و رمز اولیه شماره موبایل ثبت‌شده است.'); reload();
         });
       };
+      const caretakerAdd = $('#uCaretakerAdd', box);
+      if (caretakerAdd && canAssignRoles) caretakerAdd.onclick = () => {
+        const modal = openModal('افزودن حساب سرایدار', html`<form id="uCaretakerNew" novalidate>${fields([
+          { name: 'name', label: 'نام و نام خانوادگی', required: true },
+          { name: 'phone', label: 'شماره تلفن همراه', required: true, inputmode: 'tel', dir: 'ltr' },
+          { name: 'username', label: 'نام کاربری', required: true, dir: 'ltr', autocomplete: 'username', hint: '۳ تا ۴۰ نویسه؛ حروف انگلیسی، عدد، نقطه، خط تیره یا زیرخط.' },
+          { name: 'password', label: 'رمز عبور', type: 'password', required: true, dir: 'ltr', autocomplete: 'new-password' },
+          { name: 'confirmPassword', label: 'تکرار رمز عبور', type: 'password', required: true, dir: 'ltr', autocomplete: 'new-password' }
+        ], 'nika')}<p class="nika-footnote">حساب سرایدار به هیچ واحدی متصل نمی‌شود. رمز اولیه پس از نخستین ورود باید تغییر کند.</p><div class="nika-actions"><button class="nika-primary" type="submit">ساخت حساب سرایدار</button></div></form>`);
+        onSubmit($('#uCaretakerNew', modal), async d => {
+          if (d.password !== d.confirmPassword) throw new Error('رمز عبور و تکرار آن یکسان نیستند.');
+          await api('/admin/caretakers', { method: 'POST', body: { name: d.name, phone: d.phone, username: d.username, password: d.password, confirmPassword: d.confirmPassword } });
+          closeModal(); toast('حساب سرایدار ساخته شد؛ نام کاربری و رمز تعیین‌شده را در اختیار او بگذارید.'); reload();
+        });
+      };
       const search = $('#uSearch', box);
       if (search) search.oninput = e => { const q = normDigits(e.target.value).toLowerCase(); $$('#uList .nika-usercard', box).forEach(c => c.style.display = c.dataset.q.includes(q) ? '' : 'none'); };
       act(box, '[data-open-user]', async b => showUserDetails(users.find(u => u.id === b.dataset.openUser), opts));
     }
   };
 }
-const userCard = u => html`<button type="button" class="nika-usercard" data-open-user="${u.id}" data-q="${normDigits(`${u.name} ${u.phone} ${u.unit || ''}`).toLowerCase()}" style="width:100%;text-align:right;color:inherit;cursor:pointer;border:1px solid #ffffff10">
+const userCard = u => html`<button type="button" class="nika-usercard" data-open-user="${u.id}" data-q="${normDigits(`${u.name} ${u.phone} ${u.username || ''} ${u.unit || ''}`).toLowerCase()}" style="width:100%;text-align:right;color:inherit;cursor:pointer;border:1px solid #ffffff10">
   <strong>${u.name} ${u.active ? '' : html`<span class="page-chip red">غیرفعال</span>`} ${u.must_change_password ? html`<span class="page-chip amber">تغییر رمز الزامی</span>` : ''}</strong>
-  <small>${baseRoleLabel(u, false) || (u.account_type === 'staff' ? ACCOUNT_FA.staff : 'کاربر ساختمان')}${u.unit ? ' · واحد ' + u.unit : ''} · ${u.phone}</small>
+  <small>${baseRoleLabel(u, false) || (u.account_type === 'staff' ? ACCOUNT_FA.staff : 'کاربر ساختمان')}${u.unit ? ' · واحد ' + u.unit : ''} · ${u.phone}${u.roles.includes('caretaker') && u.username ? ' · نام کاربری: ' + u.username : ''}</small>
   <span class="nika-rolechips">${userRoleLabels(u).map(label => html`<span>${label}</span>`)}</span>
 </button>`;
 function showUserDetails(u, opts) {
   if (!u) return;
+  const isCaretaker = u.account_type === 'staff' && u.roles.length === 1 && u.roles[0] === 'caretaker';
   const privileged = u.roles.some(r => ['chair','finance','board','executive','system_admin'].includes(r));
-  const canManageTarget = can('users.manage') && (can('roles.assign') || !privileged);
-  const canReset = canManageTarget && u.id !== S.user.id && u.account_type !== 'staff' && !u.roles.includes('system_admin');
-  const canDelete = can('users.delete') && can('roles.assign') && u.id !== S.user.id && !u.roles.includes('system_admin');
+  const canManageTarget = can('users.manage') && (isCaretaker ? can('roles.assign') : (can('roles.assign') || !privileged));
+  const canReset = canManageTarget && u.id !== S.user.id && (u.account_type !== 'staff' || isCaretaker) && !u.roles.includes('system_admin');
+  const canDelete = isCaretaker && can('users.delete') && can('roles.assign') && u.id !== S.user.id;
   const modal = openModal('اطلاعات کاربر', html`<div class="profile-panel">
     <div class="profile-cover"><div><strong>${u.name}</strong><small>${userRoleLabels(u).join('، ') || (u.account_type === 'staff' ? ACCOUNT_FA.staff : 'کاربر ساختمان')}</small></div></div>
     <div class="profile-details">
       <div class="profile-detail"><small>شماره واحد</small><strong>${u.unit || '—'}</strong></div>
+      ${isCaretaker ? html`<div class="profile-detail"><small>نام کاربری</small><strong dir="ltr">${u.username || '—'}</strong></div>` : ''}
       <div class="profile-detail"><small>نوع حساب</small><strong>${baseRoleLabel(u, false) || (u.account_type === 'staff' ? ACCOUNT_FA.staff : 'کاربر ساختمان')}</strong></div>
       <div class="profile-detail"><small>شماره موبایل</small><strong>${u.phone || '—'}</strong></div>
       <div class="profile-detail"><small>شماره تماس پشتیبان</small><strong>${u.secondary_phone || '—'}</strong></div>
@@ -183,10 +203,16 @@ function showUserDetails(u, opts) {
     <button type="button" class="page-row" data-profile-reset ${canReset ? '' : 'disabled'} style="opacity:${canReset ? '1' : '.42'};cursor:${canReset ? 'pointer' : 'not-allowed'}">
       <span class="profile-action-icon" style="background:transparent;color:#D6A64A">${raw(iconMarkup('key-round'))}</span><span class="page-row-main"><strong>بازنشانی رمز عبور</strong><small>تعیین رمز جدید و بستن نشست‌های قبلی</small></span><span class="page-row-tail">›</span>
     </button>
-    <button type="button" class="page-row" data-profile-delete disabled title="چرخه حذف سه‌روزه و بازیابی هنوز آماده نیست" style="opacity:${canDelete ? '.55' : '.35'};cursor:not-allowed">
-      <span class="profile-action-icon" style="background:transparent;color:#E66B79">${raw(iconMarkup('user-round-x'))}</span><span class="page-row-main"><strong>حذف کاربر</strong><small>${canDelete ? 'پس از آماده‌شدن حذف سه‌روزه فعال می‌شود' : 'فقط رئیس هیأت‌مدیره مجاز خواهد بود'}</small></span><span class="page-row-tail">›</span>
+    <button type="button" class="page-row" data-profile-delete ${canDelete ? '' : 'disabled'} title="${canDelete ? 'حساب غیرفعال می‌شود و سوابق آن حفظ می‌شود' : 'فقط رئیس هیئت‌مدیره می‌تواند حساب سرایدار را حذف کند'}" style="opacity:${canDelete ? '1' : '.35'};cursor:${canDelete ? 'pointer' : 'not-allowed'}">
+      <span class="profile-action-icon" style="background:transparent;color:#E66B79">${raw(iconMarkup('user-round-x'))}</span><span class="page-row-main"><strong>حذف کاربر</strong><small>${canDelete ? 'غیرفعال‌سازی حساب با حفظ سوابق' : 'فقط رئیس هیئت‌مدیره مجاز خواهد بود'}</small></span><span class="page-row-tail">›</span>
     </button>
   </div>`);
+  const deleteButton = $('[data-profile-delete]', modal);
+  if (deleteButton && canDelete) deleteButton.onclick = async () => {
+    if (!await ask('حذف حساب سرایدار', 'حساب سرایدار غیرفعال و نشست‌های ورودش باطل می‌شوند. سوابق و گزارش‌های قبلی او برای حفظ تاریخچه ساختمان باقی می‌مانند. ادامه می‌دهید؟', 'حذف حساب', true)) return;
+    await api('/admin/users/' + u.id, { method: 'DELETE', body: { reason: 'حذف حساب سرایدار به درخواست رئیس هیئت‌مدیره' } });
+    closeModal(); toast('حساب سرایدار غیرفعال شد؛ سوابق قبلی حفظ شدند.'); reload();
+  };
   const edit = $('[data-profile-edit]', modal);
   if (edit && canManageTarget) edit.onclick = () => { closeModal(); editUser(u, opts); };
   const reset = $('[data-profile-reset]', modal);
@@ -204,18 +230,22 @@ function showUserDetails(u, opts) {
   };
 }
 function editUser(u, opts) {
+  const isCaretaker = u.account_type === 'staff' && u.roles.length === 1 && u.roles[0] === 'caretaker';
   const baseOptions = u.account_type === 'staff' ? [] : [['owner', 'مالک'], ['resident', 'ساکن']].filter(([r]) => !u.roles.includes(r));
   const m = openModal('ویرایش حساب', html`<form class="nika-form" novalidate>${fields([
-    { name: 'name', label: 'نام و نام خانوادگی', value: u.name, required: true }, { name: 'gender', label: 'جنسیت', type: 'select', value: u.gender || 'unspecified', options: [['female','خانم'],['male','آقا'],['unspecified','تمایلی به اعلام ندارم']] }, { name: 'phone', label: 'شماره تلفن همراه', value: u.phone, dir: 'ltr', inputmode: 'tel' }, { name: 'secondaryPhone', label: 'شماره تماس پشتیبان', value: u.secondary_phone || '', dir: 'ltr', inputmode: 'tel' },
+    { name: 'name', label: 'نام و نام خانوادگی', value: u.name, required: true },
+    ...(isCaretaker ? [{ name: 'username', label: 'نام کاربری', value: u.username || '', required: true, dir: 'ltr', autocomplete: 'username' }] : []),
+    { name: 'gender', label: 'جنسیت', type: 'select', value: u.gender || 'unspecified', options: [['female','خانم'],['male','آقا'],['unspecified','تمایلی به اعلام ندارم']] }, { name: 'phone', label: 'شماره تلفن همراه', value: u.phone, dir: 'ltr', inputmode: 'tel' }, { name: 'secondaryPhone', label: 'شماره تماس پشتیبان', value: u.secondary_phone || '', dir: 'ltr', inputmode: 'tel' },
     { name: 'contractStartDate', label: 'تاریخ شروع قرارداد (شمسی)', type: 'date', dateSeparator: '-', dir: 'ltr', value: u.contract_start_date || '' },
     { name: 'contractEndDate', label: 'تاریخ پایان قرارداد (شمسی)', type: 'date', dateSeparator: '-', dir: 'ltr', value: u.contract_end_date || '' },
     ...(baseOptions.length ? [{ name: 'addBaseRoles', label: 'افزودن نقش پایه به همین حساب', type: 'checks', options: baseOptions, value: [] }] : []),
-    ...(opts.length ? [{ name: 'roles', label: 'نقش‌های مدیریتی', type: 'checks', options: opts, value: u.roles }] : []),
+    ...(!isCaretaker && opts.length ? [{ name: 'roles', label: 'نقش‌های مدیریتی', type: 'checks', options: opts, value: u.roles }] : []),
     { name: 'active', label: 'حساب فعال باشد', type: 'checkbox', value: u.active }], 'nika')}<div class="nika-actions"><button class="nika-primary" type="submit">ذخیره</button></div></form>`);
   onSubmit($('form', m), async d => {
     const body = { name: d.name, gender: d.gender, phone: d.phone, secondaryPhone: d.secondaryPhone, contractStartDate: d.contractStartDate, contractEndDate: d.contractEndDate };
+    if (isCaretaker) body.username = d.username;
     if (baseOptions.length && d.addBaseRoles?.length) body.addBaseRoles = d.addBaseRoles;
-    if (opts.length) body.roles = d.roles; if (d.active !== u.active) body.active = d.active;
+    if (!isCaretaker && opts.length) body.roles = d.roles; if (d.active !== u.active) body.active = d.active;
     if (!can('roles.assign') && !S.user.roles.includes('executive') && !(S.user.delegatedRoles || []).includes('executive')) { const reason = await promptText('ثبت دلیل انجام خارج از مسئولیت', 'چرا این اطلاعات را به‌جای مسئول اصلی مدیریت کاربران تغییر می‌دهید؟', 'ثبت دلیل'); if (!reason) return; body.reason = reason; }
     await api(`/admin/users/${u.id}`, { method: 'PATCH', body }); closeModal(); toast('ذخیره شد؛ تغییرات نقش اعمال شد.'); reload();
   });

@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/calendar-recurrence-contract-reminders
+      - feature/caretaker-account-management
   pull_request:
     branches:
       - main
