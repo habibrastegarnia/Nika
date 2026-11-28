@@ -1,5 +1,5 @@
 // راه‌اندازی برنامه: ورود، تغییر رمز اجباری، ناوبری اصلی، اسلایدر خانه
-import { api, setHooks } from './api.js?v=2';
+import { api, setHooks } from './api.js?v=3';
 import { S, can, canAny, isManager } from './state.js';
 import { $, $$, normDigits, fa } from './util.js?v=4';
 import { iconMarkup, applyIcons } from './icons.js?v=5';
