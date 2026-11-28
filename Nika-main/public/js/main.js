@@ -28,6 +28,7 @@ const show = id => { for (const s of ['#nikaGate', '#nikaForce']) $(s).classList
 
 // ---------- ورود ----------
 function initGate() {
+  $('#nikaDemo').onclick = () => { location.href = '/?demo=1'; };
   $('#loginForm').onsubmit = async e => {
     e.preventDefault();
     const err = $('#loginError'), btn = $('#nikaLogin'); err.textContent = ''; btn.disabled = true;
