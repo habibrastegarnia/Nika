@@ -39,6 +39,7 @@ function demoResponse(path, method) {
   if (clean === '/finance/owner-fund-status') return DEMO_DATA.ownerFund;
   if (clean === '/notices') return { notices: DEMO_DATA.notices };
   if (clean === '/public-messages') return { messages: DEMO_DATA.publicMessages };
+  if (/^\/public-messages\/[^/]+\/discussion$/.test(clean)) return { message: DEMO_DATA.publicMessages[0], comments: [], reactions: [{ reaction: 'like', count: 5 }], myReaction: null };
   if (clean === '/events') return DEMO_DATA.events;
   if (clean === '/summary') return DEMO_DATA.summary;
   return {};
