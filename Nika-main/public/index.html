@@ -12,8 +12,8 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="/assets/nika-logo.webp?v=3">
 <link rel="apple-touch-icon" sizes="192x192" href="/assets/nika-logo.webp?v=3">
-<link rel="stylesheet" href="/app.css?v=49">
-<script type="module" src="/js/main.js?v=65"></script>
+<link rel="stylesheet" href="/app.css?v=50">
+<script type="module" src="/js/main.js?v=66"></script>
 </head>
 <body>
 <section id="nikaGate"><div class="nika-shell"><div class="nika-brand"><img class="nika-logo" src="/assets/nika-logo.webp?v=3" alt="نیکا"><div><h1>نیکا</h1><p>سامانه مدیریت مجتمع مسکونی</p></div></div>
@@ -42,7 +42,7 @@
  <section class="panel carousel" id="carousel" aria-label="اسلایدهای داشبورد">
   <div class="track" id="track">
    <article class="slide financial" aria-label="شارژ ماهیانه">
-    <header class="slide-head"><div><div class="slide-title" id="finTitle">شارژ ماهیانه</div></div><select class="month" aria-label="انتخاب ماه وضعیت مالی" id="finMonth"></select></header>
+    <header class="slide-head"><div><div class="slide-title" id="finTitle">شارژ ماهیانه</div><div class="fin-period-label" id="finPeriodLabel">ماه جاری</div></div><select class="month" aria-label="انتخاب ماه وضعیت مالی" id="finMonth"></select></header>
     <div class="slide-body"><div class="donut-wrap"><svg class="donut" viewBox="0 0 160 160" aria-label="نمودار وضعیت پرداخت شارژ"><circle cx="80" cy="80" r="56" fill="none" stroke="#dce7e1" stroke-width="24"/><circle id="pendingArc" cx="80" cy="80" r="56" fill="none" stroke="#83b99a" stroke-width="24" stroke-dasharray="0 352" stroke-dashoffset="0" transform="rotate(-90 80 80)"/><circle id="paidArc" cx="80" cy="80" r="56" fill="none" stroke="#16845b" stroke-width="24" stroke-dasharray="0 352" transform="rotate(-90 80 80)"/></svg></div><div class="legend">
      <div><div class="fin-label"><span class="legend-dot" style="display:inline-block;background:#16845b;vertical-align:middle;margin-left:6px"></span>وصول‌شده</div><div class="fin-percent" id="paidPct">—</div><div class="fin-detail" id="paidDetail"> </div></div>
      <div id="pendingLegend"><div class="fin-label"><span class="legend-dot" style="display:inline-block;background:#83b99a;vertical-align:middle;margin-left:6px"></span>در انتظار تأیید</div><div class="fin-percent" id="pendingPct">—</div><div class="fin-detail" id="pendingDetail"> </div></div>
