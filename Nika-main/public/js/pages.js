@@ -257,8 +257,9 @@ function fillMonths(d) {
 }
 export async function loadDashboard(which, period) {
   const requestedPeriod = period || $('#finMonth')?.value || curPeriod();
-  const [monthlyStatus, ownerFundStatus] = await Promise.all([
+  const [monthlyStatus, distribution, ownerFundStatus] = await Promise.all([
     api(`/finance/monthly-status?period=${encodeURIComponent(requestedPeriod)}`),
+    api('/finance/expense-distribution'),
     api('/finance/owner-fund-status')
   ]);
   renderCharges({fund:'monthly',charges:monthlyStatus.charges}, monthlyStatus);
@@ -270,6 +271,8 @@ export async function loadDashboard(which, period) {
   }
   const periodLabelNode = $('#finPeriodLabel');
   if (periodLabelNode) periodLabelNode.textContent = monthlyStatus.period ? periodLabel(monthlyStatus.period) : 'ماه جاری';
+  renderExpenseChart(distribution.monthly, '#expenseDonut', '#expenseLegend', '#expenseTotal', '#monthlyFundBalance', true);
+  $('#expTitle').textContent = 'توزیع هزینه‌های صندوق جاری';
   renderOwnerFundStatus(ownerFundStatus);
 }
 export async function loadLatestNotice() {
