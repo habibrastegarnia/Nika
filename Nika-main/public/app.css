@@ -984,3 +984,31 @@ html[data-theme="light"] #noticeCard .public-message-excerpt{color:#f1f4f8}
 .weekly-event>div{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .weekly-event p{margin:5px 0 0;font-size:10px;line-height:1.7;color:#aab8cf;white-space:normal}
 html[data-theme="light"] .weekly-event p{color:#687991}
+
+
+/* Compact finance slide: three payment states share one horizontal row */
+#carousel .slide.financial .legend{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:5px;
+  align-items:start;
+}
+#carousel .slide.financial .legend>div{min-width:0;text-align:center}
+#carousel .slide.financial .fin-label{font-size:10px;line-height:1.5;white-space:normal}
+#carousel .slide.financial .fin-percent{font-size:18px;line-height:1.2}
+#carousel .slide.financial .fin-detail{font-size:8px;line-height:1.5;white-space:normal;overflow-wrap:anywhere}
+#carousel .slide.financial .summary-value{display:inline-flex;align-items:center;justify-content:center;min-width:22px;min-height:22px;padding:0 6px;border-radius:12px;background:rgba(131,184,255,.16);color:#a9ceff;font-size:13px;font-weight:800}
+@media(max-width:480px){
+  #carousel .slide.financial .slide-body{grid-template-columns:minmax(0,.68fr) minmax(0,1.32fr);column-gap:6px;row-gap:5px}
+  #carousel .slide.financial .donut-wrap{max-width:100px}
+  #carousel .slide.financial .legend{grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}
+  #carousel .slide.financial .legend>div{min-width:0}
+  #carousel .slide.financial .fin-label{font-size:9px;line-height:1.4}
+  #carousel .slide.financial .fin-percent{font-size:16px}
+  #carousel .slide.financial .fin-detail{font-size:8px;line-height:1.4}
+}
+@media(max-width:360px){
+  #carousel .slide.financial .donut-wrap{max-width:88px}
+  #carousel .slide.financial .fin-label{font-size:8px}
+  #carousel .slide.financial .fin-percent{font-size:15px}
+}
