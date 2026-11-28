@@ -54,9 +54,16 @@
     <header class="slide-head"><div><div class="slide-title" id="expTitle">توزیع هزینه‌های صندوق جاری</div><div class="slide-totals"><div class="total">مجموع هزینه‌های قطعی<strong id="expenseTotal">—</strong></div></div></div></header>
     <div class="slide-body"><div class="donut-wrap"><svg class="donut" viewBox="0 0 160 160" aria-label="نمودار دایره‌ای هزینه‌ها"><circle cx="80" cy="80" r="56" fill="none" stroke="#33415c" stroke-width="24"/><g id="expenseDonut" transform="rotate(-90 80 80)"></g></svg></div><div class="legend" id="expenseLegend"></div></div>
    </article>
-   <article class="slide" aria-label="توزیع هزینه‌های صندوق مالکانه">
-    <header class="slide-head"><div><div class="slide-title" id="ownerExpTitle">توزیع هزینه‌های صندوق مالکانه</div><div class="slide-totals" style="display:flex;gap:16px;flex-wrap:wrap"><div class="total">مجموع هزینه‌های قطعی<strong id="ownerExpenseTotal">—</strong></div><div class="total">موجودی لحظه‌ای صندوق<strong id="ownerFundBalance">—</strong></div></div></div></header>
-    <div class="slide-body"><div class="donut-wrap"><svg class="donut" viewBox="0 0 160 160" aria-label="نمودار توزیع هزینه‌های صندوق مالکانه"><circle cx="80" cy="80" r="56" fill="none" stroke="#33415c" stroke-width="24"/><g id="ownerExpenseDonut" transform="rotate(-90 80 80)"></g></svg></div><div class="legend" id="ownerExpenseLegend"></div></div>
+   <article class="slide owner-fund-slide" aria-label="وضعیت صندوق مالکانه">
+    <header class="slide-head"><div><div class="slide-title">وضعیت صندوق مالکانه</div><div class="fin-period-label" id="ownerFundYear">سال جاری</div></div></header>
+    <div class="owner-fund-chart-wrap" id="ownerFundChart" role="img" aria-label="نمودار انتقالی، جمع منابع، هزینه و موجودی صندوق مالکانه"></div>
+    <div class="owner-fund-summary">
+     <div><span>وصول‌نشده</span><strong id="ownerFundUncollected">—</strong></div>
+     <div><span>موجودی واقعی</span><strong id="ownerFundActualBalance">—</strong></div>
+    </div>
+    <button class="summary summary-button owner-debt-button" id="ownerDebtorsButton" type="button" aria-haspopup="dialog" aria-label="مشاهده واحدهای بدهکار صندوق مالکانه">
+     <span class="summary-icon"><span data-icon="building-2"></span></span><span class="summary-label">واحدهای بدهکار</span><span class="summary-value" id="ownerDebtorCount">—</span>
+    </button>
    </article>   <article class="slide weekly" aria-label="تقویم ماهانه ساختمان">
     <header class="slide-head"><div><div class="slide-title">تقویم ماهانه ساختمان</div><div class="weekly-range" id="weeklyRange">—</div></div><button class="board-all" id="weeklyCalendarAll" type="button">تقویم اصلی ←</button></header>
     <div class="weekly-calendar page-calendar" id="weeklyCalendarDays"></div>
