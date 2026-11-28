@@ -151,3 +151,14 @@ test('اسلاید وضعیت مالی فشرده است و سه وضعیت پر
   assert.match(pages, /Array\.isArray\(c\?\.unpaidUnitNumbers\) \? c\.unpaidUnitNumbers : \[\]/);
   assert.match(pages, /openModal\(.*واحدهای بدون پرداخت/);
 });
+
+
+test('انتخابگر ماه در سربرگ اسلاید وضعیت مالی باقی می‌ماند', async () => {
+  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../public/app.css', import.meta.url), 'utf8');
+  const start = html.indexOf('<article class="slide financial"');
+  const slide = html.slice(start, html.indexOf('</article>', start));
+  assert.match(slide, /<select class="month"[^>]*id="finMonth"/, 'انتخابگر ماه در سربرگ اسلاید وجود داشته باشد');
+  assert.match(css, /#carousel \.slide\.financial \.slide-head>\.month\{[\s\S]*?display:block;[\s\S]*?visibility:visible/);
+  assert.match(css, /#carousel \.slide\.financial \.slide-head>\.month\{[\s\S]*?flex:0 0 auto/);
+});
