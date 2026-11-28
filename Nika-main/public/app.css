@@ -1191,3 +1191,89 @@ html[data-theme="light"] .weekly-event p{color:#687991}
 @media(max-width:360px){
   #carousel>.track>.slide{height:195px;min-height:195px;max-height:195px}
 }
+
+
+/* Monthly expense distribution: six stacked percentage labels and in-chart amount feedback */
+#carousel .slide[aria-label="توزیع هزینه‌های صندوق جاری"] .slide-body{
+  gap:8px;
+}
+#carousel .slide[aria-label="توزیع هزینه‌های صندوق جاری"] .donut-wrap{
+  position:relative;
+  width:38%;
+  max-width:124px;
+  overflow:visible;
+}
+#carousel .slide[aria-label="توزیع هزینه‌های صندوق جاری"] .legend{
+  display:flex;
+  flex-direction:column;
+  align-items:stretch;
+  justify-content:center;
+  gap:5px;
+  min-width:0;
+}
+#carousel .slide[aria-label="توزیع هزینه‌های صندوق جاری"] .expense-legend-row{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  min-width:0;
+  font-size:9px;
+  line-height:1.5;
+}
+#carousel .slide[aria-label="توزیع هزینه‌های صندوق جاری"] .expense-legend-row .legend-dot{
+  width:7px;
+  height:7px;
+  flex:0 0 7px;
+}
+#carousel .slide[aria-label="توزیع هزینه‌های صندوق جاری"] .expense-legend-row .legend-name{
+  flex:1 1 auto;
+  min-width:0;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+#carousel .slide[aria-label="توزیع هزینه‌های صندوق جاری"] .expense-legend-row .legend-value{
+  flex:0 0 auto;
+  margin-right:0;
+  font-size:10px;
+  color:var(--text);
+  font-weight:800;
+}
+#carousel .slide[aria-label="توزیع هزینه‌های صندوق جاری"] .expense-arc{
+  cursor:pointer;
+  pointer-events:stroke;
+  outline:none;
+}
+#carousel .slide[aria-label="توزیع هزینه‌های صندوق جاری"] .expense-arc:focus-visible{
+  filter:drop-shadow(0 0 3px rgba(255,255,255,.8));
+}
+#carousel .slide[aria-label="توزیع هزینه‌های صندوق جاری"] .expense-tooltip{
+  position:absolute;
+  z-index:8;
+  max-width:94%;
+  padding:5px 8px;
+  border:1px solid rgba(255,255,255,.22);
+  border-radius:8px;
+  background:#172238;
+  color:#fff;
+  box-shadow:0 4px 14px rgba(0,0,0,.28);
+  font-size:9px;
+  line-height:1.5;
+  font-weight:800;
+  text-align:center;
+  white-space:normal;
+  direction:rtl;
+  pointer-events:none;
+  opacity:0;
+  visibility:hidden;
+  transform:translate(-50%,-50%);
+  transition:opacity .12s ease;
+}
+#carousel .slide[aria-label="توزیع هزینه‌های صندوق جاری"] .expense-tooltip.is-visible{
+  opacity:1;
+  visibility:visible;
+}
+@media(max-width:380px){
+  #carousel .slide[aria-label="توزیع هزینه‌های صندوق جاری"] .donut-wrap{width:36%;max-width:108px}
+  #carousel .slide[aria-label="توزیع هزینه‌های صندوق جاری"] .expense-legend-row{gap:4px;font-size:8px}
+  #carousel .slide[aria-label="توزیع هزینه‌های صندوق جاری"] .expense-legend-row .legend-value{font-size:9px}
+}
