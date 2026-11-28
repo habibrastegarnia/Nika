@@ -1304,3 +1304,7 @@ html[data-theme="light"] .weekly-event p{color:#687991}
 .owner-debt-button .summary-value{margin:0 0 0 auto;font-size:10px}
 .owner-debt-button:disabled{opacity:.55;cursor:default}
 @media(max-width:360px){.owner-fund-chart-wrap{height:96px;flex-basis:96px}.owner-fund-chart{height:86px}.owner-x-label{font-size:8px}}
+
+
+/* Read-only demo mode notice */
+.nika-demo-banner{margin:0 18px 12px;padding:9px 11px;border:1px solid rgba(129,177,255,.25);border-radius:13px;background:rgba(51,75,112,.82);color:#dce9ff;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:10px;line-height:1.8}.nika-demo-banner button{flex:0 0 auto;border:1px solid #ffffff2a;border-radius:9px;padding:5px 10px;background:#ffffff12;color:#fff;font:inherit;cursor:pointer}
