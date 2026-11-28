@@ -108,7 +108,7 @@ test('ساخت کاربران: نقش مدیریتی به حساب واحدی م
   ids.execTemp = execSeed.tempPassword;
   let r;
   for (const [unit, phone, type] of [['12', '09121111111', 'resident'], ['12', '09122222222', 'owner'], ['13', '09123333333', 'resident']]) {
-    r = await chair.post('/api/admin/users', { name: `کاربر ${unit}-${type}`, accountType: type, unit: unit === '12' ? '۱۲' : unit, phone: phone.replace(/\\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]), roles: [], reason: 'آزمون مجوز مدیریت کاربران' });
+    r = await chair.post('/api/admin/users', { name: `کاربر ${unit}-${type}`, accountType: type, unit: unit === '12' ? '۱۲' : unit, phone: phone.replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]), roles: [], reason: 'آزمون مجوز مدیریت کاربران' });
     assert.equal(r.status, 201, JSON.stringify(r.data)); ids[`${unit}-${type}`] = phone;
   }
   assert.equal((await chair.post('/api/admin/users', { name: 'تکراری', accountType: 'resident', unit: '12', phone: '09121111111', roles: [], reason: 'آزمون مجوز مدیریت کاربران' })).status, 409);
