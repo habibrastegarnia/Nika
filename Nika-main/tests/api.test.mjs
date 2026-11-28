@@ -366,6 +366,11 @@ test('درخواست پرداخت: ثبت، تأیید دومرحله‌ای، �
   assert.equal(dashboard.data.expenseTotal, 990000);
   assert.deepEqual({ ...dashboard.data.charges }, { units: 2, total: 8000000, paid: 3000000, paidUnits: 0, unpaid: 5000000, unpaidUnits: 2 });
   assert.equal((await res1.get('/api/dashboard?fund=owner')).status, 403);
+  const publicOwnerStatus = await res1.get('/api/finance/owner-fund-status');
+  assert.equal(publicOwnerStatus.status, 200, 'خلاصه و فهرست شماره واحدهای بدهکار صندوق مالکانه برای کاربران ساختمان عمومی است');
+  assert.equal(publicOwnerStatus.data.fund, 'owner');
+  assert.ok(publicOwnerStatus.data.debtors.some(unit => unit.unitNumber === '12' && unit.balance === 9000000));
+  assert.deepEqual(Object.keys(publicOwnerStatus.data.debtors[0]).sort(), ['balance', 'unitNumber'], 'اطلاعات شخصی نباید در فهرست بدهکاران عمومی باشد');
   assert.equal((await fin.get('/api/dashboard?fund=owner')).status, 200);
   assert.equal((await fin.get('/api/finance/balances?fund=monthly')).data.balances.length, 2);
   assert.equal((await res1.get('/api/finance/balances?fund=monthly')).status, 403);
