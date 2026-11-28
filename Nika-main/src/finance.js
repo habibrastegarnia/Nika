@@ -293,9 +293,10 @@ R('GET', '/api/finance/owner-fund-status', async c => {
          - COALESCE(SUM(CASE WHEN kind='expense' AND status='approved' AND (period IS NULL OR period<?) THEN amount ELSE 0 END),0) carryover,
        COALESCE(SUM(CASE WHEN kind='charge' AND status='approved' AND period=? THEN amount ELSE 0 END),0) approvedShare,
        COALESCE(SUM(CASE WHEN kind='payment' AND status='approved' AND period=? THEN amount ELSE 0 END),0) receipts,
+       COALESCE(SUM(CASE WHEN kind IN ('payment','adjustment') AND status='approved' AND period=? THEN amount ELSE 0 END),0) currentSettled,
        COALESCE(SUM(CASE WHEN kind='expense' AND status='approved' AND period=? THEN amount ELSE 0 END),0) expenses
      FROM transactions WHERE fund_id='owner'`
-  ).bind(year, year, year, year, year).first();
+  ).bind(year, year, year, year, year, year).first();
   const rows = await c.db.prepare(
     `SELECT n.unit_number,
        COALESCE(SUM(CASE WHEN t.kind='charge' AND t.status='approved' THEN t.amount ELSE 0 END),0)
@@ -309,6 +310,7 @@ R('GET', '/api/finance/owner-fund-status', async c => {
   const approvedShare = Number(totals?.approvedShare || 0);
   const receipts = Number(totals?.receipts || 0);
   const expenses = Number(totals?.expenses || 0);
+  const currentSettled = Number(totals?.currentSettled || 0);
   return reply({
     fund: 'owner', year,
     carryover, approvedShare, receipts, expenses,
@@ -316,7 +318,7 @@ R('GET', '/api/finance/owner-fund-status', async c => {
     actualBalance: carryover + receipts - expenses,
     expectedResources: carryover + approvedShare,
     expectedBalance: carryover + approvedShare - expenses,
-    uncollected: Math.max(0, approvedShare - receipts),
+    uncollected: Math.max(0, approvedShare - currentSettled),
     debtors: rows.results.map(row => ({ unitNumber: String(row.unit_number), balance: Number(row.balance || 0) }))
   });
 });
