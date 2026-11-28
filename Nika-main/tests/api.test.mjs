@@ -90,13 +90,13 @@ test('بدون کوکی/CSRF: درخواست رد می‌شود', async () => {
   assert.equal(badOrigin.status, 403);
 });
 
-test('ساخت کاربران: رمز موقت کارکنان و رمز اولیه شماره موبایل برای مالک/ساکن', async () => {
-  let r = await chair.post('/api/admin/users', { name: 'مدیر ساختمان', accountType: 'staff', phone: '09120000010', roles: ['executive'], reason: 'آزمون مجوز مدیریت کاربران' });
-  assert.equal(r.status, 201); assert.ok(r.data.tempPassword.length >= 12); ids.adminTemp = r.data.tempPassword; ids.adminId = r.data.id;
-  r = await chair.post('/api/admin/users', { name: 'مدیر مالی', accountType: 'staff', phone: '09120000011', roles: ['finance'], reason: 'آزمون مجوز مدیریت کاربران' });
-  ids.finTemp = r.data.tempPassword; ids.finId = r.data.id;
-  r = await chair.post('/api/admin/users', { name: 'مدیر اجرایی', accountType: 'staff', phone: '09120000012', roles: ['executive'], reason: 'آزمون مجوز مدیریت کاربران' });
-  ids.execTemp = r.data.tempPassword;
+test('ساخت کاربران: نقش مدیریتی به حساب واحدی مالک/ساکن واگذار می‌شود', async () => {
+  let r = await chair.post('/api/admin/users', { name: 'مدیر ساختمان', accountType: 'resident', unit: '20', phone: '09120000010', roles: ['executive'], reason: 'آزمون مجوز مدیریت کاربران' });
+  assert.equal(r.status, 201); assert.equal(r.data.initialPasswordIsPhone, true); ids.adminTemp = '09120000010'; ids.adminId = r.data.id;
+  r = await chair.post('/api/admin/users', { name: 'مدیر مالی', accountType: 'resident', unit: '21', phone: '09120000011', roles: ['finance'], reason: 'آزمون مجوز مدیریت کاربران' });
+  assert.equal(r.status, 201); ids.finTemp = '09120000011'; ids.finId = r.data.id;
+  r = await chair.post('/api/admin/users', { name: 'مدیر اجرایی', accountType: 'resident', unit: '22', phone: '09120000012', roles: ['executive'], reason: 'آزمون مجوز مدیریت کاربران' });
+  assert.equal(r.status, 201); ids.execTemp = '09120000012';
   for (const [unit, phone, type] of [['12', '09121111111', 'resident'], ['12', '09122222222', 'owner'], ['13', '09123333333', 'resident']]) {
     r = await chair.post('/api/admin/users', { name: `کاربر ${unit}-${type}`, accountType: type, unit: unit === '12' ? '۱۲' : unit, phone: phone.replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]), roles: [], reason: 'آزمون مجوز مدیریت کاربران' });
     assert.equal(r.status, 201, JSON.stringify(r.data)); ids[`${unit}-${type}`] = phone;
@@ -122,9 +122,9 @@ async function activate(client, type, phone, temp, newPw, unit) {
   assert.equal((await client.post('/api/password', { newPassword: newPw })).status, 200);
 }
 test('فعال‌سازی بقیه‌ی حساب‌ها', async () => {
-  await activate(admin, 'staff', '09120000010', ids.adminTemp, 'Admin-Pass-4444');
-  await activate(fin, 'staff', '09120000011', ids.finTemp, 'Finance-Pass-555');
-  await activate(exec, 'staff', '09120000012', ids.execTemp, 'Exec-Pass-66666');
+  await activate(admin, 'resident', '09120000010', ids.adminTemp, 'Admin-Pass-4444', '20');
+  await activate(fin, 'resident', '09120000011', ids.finTemp, 'Finance-Pass-555', '21');
+  await activate(exec, 'resident', '09120000012', ids.execTemp, 'Exec-Pass-66666', '22');
   await activate(own, 'owner', '09122222222', ids['12-owner'], 'Owner-Pass-7777', '12');
   await activate(res2, 'resident', '09123333333', ids['13-resident'], 'Resident2-Pass-8', '13');
 });
