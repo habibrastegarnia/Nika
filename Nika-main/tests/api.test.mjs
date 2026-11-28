@@ -122,7 +122,7 @@ test('حساب مستقل سرایدار: ایجاد، ورود با نام کا
   assert.equal(denied.status, 401);
 
   const created = await chair.post('/api/admin/caretakers', {
-    name: 'سرایدار آزمایشی', phone: '09127770002', username: 'caretaker.test', password: 'Caretaker-Pass-2026'
+    name: 'سرایدار آزمایشی', phone: '09127770002', username: 'caretaker.test', password: 'Caretaker-Pass-2026', confirmPassword: 'Caretaker-Pass-2026'
   });
   assert.equal(created.status, 201, JSON.stringify(created.data));
   const row = await env.DB.prepare('SELECT unit_id,account_type,email,must_change_password FROM users WHERE id=?').bind(created.data.id).first();
