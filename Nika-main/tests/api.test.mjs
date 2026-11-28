@@ -139,6 +139,24 @@ test('فعال‌سازی بقیه‌ی حساب‌ها', async () => {
   await activate(res2, 'resident', '09123333333', ids['13-resident'], 'Resident2-Pass-8', '13');
 });
 
+test('خلاصه صندوق مالکانه و فهرست بدهکاران برای ساکنان، بدون افشای اطلاعات شخصی', async () => {
+  const charge = await chair.post('/api/finance/charges', {
+    fund: 'owner', period: '1405', amount: 9000000, title: 'آزمون شارژ مالکانه', unitNumbers: ['12']
+  });
+  assert.equal(charge.status, 201, JSON.stringify(charge.data));
+  const payment = await own.post('/api/transactions', {
+    fund: 'owner', kind: 'payment', amount: 1000000, reference: 'OWNER-FUND-TEST'
+  });
+  assert.equal(payment.status, 201, JSON.stringify(payment.data));
+  assert.equal((await fin.post(`/api/transactions/${payment.data.id}/decision`, { status: 'approved' })).status, 200);
+  const summary = await res1.get('/api/finance/owner-fund-status');
+  assert.equal(summary.status, 200);
+  assert.equal(summary.data.fund, 'owner');
+  assert.equal(summary.data.uncollected, 8000000);
+  assert.ok(summary.data.debtors.some(unit => unit.unitNumber === '12' && unit.balance === 8000000));
+  assert.deepEqual(Object.keys(summary.data.debtors[0]).sort(), ['balance', 'unitNumber']);
+});
+
 test('عنوان مالک/ساکن از تیک‌های نقش پایه و نقش فعال مدیریتی یکپارچه می‌آید', async () => {
   const created = await chair.post('/api/admin/users', { name: 'مالک و ساکن آزمایشی', accountType: 'both', unit: '14', phone: '09124444444', roles: ['chair'], reason: 'آزمون نقش پایه و مدیریتی' });
   assert.equal(created.status, 201, JSON.stringify(created.data));
