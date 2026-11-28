@@ -3,9 +3,10 @@ import { S } from './state.js';
 const DEMO_MODE = new URLSearchParams(location.search).get('demo') === '1';
 const DEMO_PERIOD = (() => {
   try {
-    const p = new Intl.DateTimeFormat('en-u-ca-persian', { year: 'numeric', month: '2-digit', timeZone: 'Asia/Tehran' }).format(new Date()).replace(/[^0-9/]/g, '');
-    const [year, month] = p.split('/');
-    return year && month ? year + '-' + month : '1405-09';
+    const parts = new Intl.DateTimeFormat('en-u-ca-persian', { year: 'numeric', month: '2-digit', timeZone: 'Asia/Tehran' }).formatToParts(new Date());
+    const year = parts.find(part => part.type === 'year')?.value;
+    const month = parts.find(part => part.type === 'month')?.value;
+    return year && month ? year + '-' + month.padStart(2, '0') : '1405-09';
   } catch { return '1405-09'; }
 })();
 const DEMO_DATA = {
