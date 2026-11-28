@@ -43,7 +43,7 @@ R('POST', '/api/admin/caretakers', { perm: 'users.manage' }, async c => {
   if (await c.db.prepare("SELECT id FROM users WHERE unit_id IS NULL AND account_type='staff' AND phone=?").bind(phone).first()) throw err(409, 'PHONE_EXISTS', 'این شماره موبایل قبلاً برای حساب مستقلی ثبت شده است');
   const uid = crypto.randomUUID(), salt = newSalt(), ph = await hashPassword(password, salt);
   await c.db.batch([
-    c.db.prepare("INSERT INTO users(id,unit_id,account_type,name,phone,email,password_hash,password_salt,must_change_password) VALUES(?,NULL,'staff',?,?,?,?,?,?,1)")
+    c.db.prepare("INSERT INTO users(id,unit_id,account_type,name,phone,email,password_hash,password_salt,must_change_password) VALUES(?,NULL,'staff',?,?,?,?,?,1)")
       .bind(uid, name, phone, username, ph, salt),
     c.db.prepare("INSERT INTO user_roles(user_id,role) VALUES(?,'caretaker')").bind(uid)
   ]);
@@ -62,6 +62,7 @@ R('POST', '/api/admin/users', { perm: 'users.manage' }, async c => {
   const contractEndDate = x.contractEndDate ? jdate(x.contractEndDate, '-') : null;
   if (contractStartDate && contractEndDate && contractEndDate < contractStartDate) throw err(400, 'INVALID_CONTRACT_DATES', 'تاریخ پایان قرارداد نمی‌تواند قبل از تاریخ شروع باشد');
   const extras = validateExtras(c.user, x.roles ?? []);
+  if (extras.includes('caretaker')) throw err(400, 'CARETAKER_STANDALONE', 'برای ایجاد حساب سرایدار از گزینه اختصاصی افزودن سرایدار استفاده کنید');
   if (extras.includes('system_admin') && (accountType !== 'staff' || extras.length !== 1)) throw err(400, 'SYSTEM_ADMIN_MUST_BE_STANDALONE', 'مدیر سامانه باید یک حساب مستقل و بدون نقش مدیریتی دیگر باشد');
   if (accountType === 'staff' && !extras.length) throw err(400, 'ROLE_REQUIRED', 'برای حساب مدیر/کارکنان حداقل یک نقش انتخاب کنید');
   const storedType = accountType === 'both' ? 'owner' : accountType;
@@ -150,6 +151,7 @@ R('PATCH', '/api/admin/users/:id', { perm: 'users.manage' }, async c => {
     if (t.roles.includes('caretaker')) throw err(400, 'CARETAKER_ROLE_LOCKED', 'نقش اختصاصی سرایدار از این مسیر قابل تغییر نیست');
     if (!can(c.user, 'roles.assign')) throw err(403, 'ROLE_ASSIGN_FORBIDDEN', 'تغییر نقش‌های مدیریتی فقط در اختیار رئیس هیئت‌مدیره است');
     const extras = validateExtras(c.user, x.roles);
+    if (extras.includes('caretaker')) throw err(400, 'CARETAKER_STANDALONE', 'نقش سرایدار فقط به حساب مستقل سرایدار اختصاص دارد');
     if (extras.includes('system_admin') && (t.account_type !== 'staff' || extras.length !== 1)) throw err(400, 'SYSTEM_ADMIN_MUST_BE_STANDALONE', 'مدیر سامانه باید یک حساب مستقل و بدون نقش مدیریتی دیگر باشد');
     if (t.account_type === 'staff' && !extras.length) throw err(400, 'ROLE_REQUIRED', 'حساب مدیر/کارکنان باید حداقل یک نقش داشته باشد');
     if (t.roles.includes('chair') && !extras.includes('chair') && !await otherActiveChairs(c.db, t.id)) throw err(400, 'LAST_CHAIR', 'حداقل یک رئیس فعال باید باقی بماند');
