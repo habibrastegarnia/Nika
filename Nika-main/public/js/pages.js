@@ -86,7 +86,7 @@ function renderCharges(d, monthlyStatus) {
   const pendingPct = total ? Math.min(100 - paidPct, Math.round(pending / total * 100)) : 0;
   const unpaidPct = total ? 100 - paidPct - pendingPct : 0;
   const paidLen = CIRC * paidPct / 100, pendingLen = CIRC * pendingPct / 100;
-  $('#finTitle').textContent = 'وضعیت مالی' + (dashFunds().length > 1 ? ` · ${d.fund === 'owner' ? 'مالکانه' : 'شارژ'}` : '');
+  $('#finTitle').textContent = d.fund === 'monthly' ? 'شارژ ماهیانه' : 'شارژ مالکانه';
   $('#paidArc').setAttribute('stroke-dasharray', `${paidLen} ${CIRC}`);
   $('#pendingArc').setAttribute('stroke-dasharray', `${pendingLen} ${CIRC}`);
   $('#pendingArc').setAttribute('stroke-dashoffset', String(-paidLen));
