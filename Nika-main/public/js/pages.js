@@ -212,7 +212,7 @@ function renderOwnerFundStatus(data) {
   const expectedBalance = toMillions(data.expectedBalance ?? (Number(data.expectedResources || 0) - Number(data.expenses || 0)));
   const maxValue = Math.max(100, expectedResources, carry + receipts, actual, 100);
   const axisMax = Math.ceil(maxValue / 100) * 100;
-  const top = 25, base = 151, plotHeight = base - top;
+  const top = 9, base = 66, plotHeight = base - top;
   const y = value => base - (Math.max(0, Number(value) || 0) / axisMax) * plotHeight;
   const fmt = value => fa(Math.round(Number(value) || 0));
   const tickStep = axisMax <= 500 ? 100 : Math.ceil(axisMax / 4 / 100) * 100;
@@ -232,7 +232,7 @@ function renderOwnerFundStatus(data) {
   const expense = bar(211, expenseTop, expenseBottom, '#d99a61', '−'+fmt(expenses));
   const balance = bar(283, balanceTop, base, '#688ac8', fmt(actual));
   const refs = `<line x1="132" y1="${y(expectedResources)}" x2="176" y2="${y(expectedResources)}" class="owner-expected-line"/><text x="154" y="${y(expectedResources)-5}" text-anchor="middle" class="owner-expected-label">${fmt(expectedResources)}</text><line x1="276" y1="${y(expectedBalance)}" x2="320" y2="${y(expectedBalance)}" class="owner-expected-line"/><text x="298" y="${y(expectedBalance)-5}" text-anchor="middle" class="owner-expected-label">${fmt(expectedBalance)}</text>`;
-  chart.innerHTML = `<svg class="owner-fund-chart" viewBox="0 0 360 190" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${axis}<line x1="43" y1="${base}" x2="340" y2="${base}" class="owner-axis-base"/>${refs}${transfer}${resources}${expense}${balance}<text x="82" y="170" text-anchor="middle" class="owner-x-label">انتقالی</text><text x="154" y="170" text-anchor="middle" class="owner-x-label">جمع منابع</text><text x="226" y="170" text-anchor="middle" class="owner-x-label">هزینه</text><text x="298" y="170" text-anchor="middle" class="owner-x-label">موجودی</text></svg><div class="owner-chart-unit">مبالغ: میلیون تومان</div>`;
+  chart.innerHTML = `<svg class="owner-fund-chart" viewBox="0 0 360 94" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${axis}<line x1="43" y1="${base}" x2="340" y2="${base}" class="owner-axis-base"/>${refs}${transfer}${resources}${expense}${balance}<text x="82" y="83" text-anchor="middle" class="owner-x-label">انتقالی</text><text x="154" y="170" text-anchor="middle" class="owner-x-label">جمع منابع</text><text x="226" y="170" text-anchor="middle" class="owner-x-label">هزینه</text><text x="298" y="170" text-anchor="middle" class="owner-x-label">موجودی</text></svg><div class="owner-chart-unit">مبالغ: میلیون تومان</div>`;
   $('#ownerFundYear').textContent = `سال ${fa(data.year)}`;
   $('#ownerFundUncollected').textContent = `${toman(data.uncollected || 0)} تومان`;
   $('#ownerFundActualBalance').textContent = `${toman(data.actualBalance || 0)} تومان`;
