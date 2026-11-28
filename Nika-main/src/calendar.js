@@ -69,7 +69,7 @@ export async function syncOfficialCalendar(db, now = new Date(), fetcher = fetch
   const meta = await readPublishedYears(fetcher);
   const currentYear = Number(new Intl.DateTimeFormat('en-US-u-ca-persian', {
     timeZone: 'Asia/Tehran', year: 'numeric'
-  }).format(now));
+  }).formatToParts(now).find(part => part.type === 'year')?.value);
   const published = new Set(meta.years.map(Number));
   const results = [];
   for (const year of [currentYear, currentYear + 1]) {
