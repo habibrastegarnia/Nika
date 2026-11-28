@@ -1059,3 +1059,64 @@ html[data-theme="light"] .weekly-event p{color:#687991}
 .page-calendar .day-cell[role="button"]{cursor:pointer}
 .page-calendar .day-cell.selected{outline:2px solid #55c98d;outline-offset:-2px}
 .official-calendar-list .page-event{border-right:3px solid #5c91ce}
+
+
+/* Finance slide: keep the donut, align all three percentages in one row,
+   and place the unpaid-unit shortcut on its own compact row below. */
+#carousel .slide.financial .slide-body{
+  display:grid;
+  grid-template-columns:minmax(82px,.72fr) minmax(0,1.8fr);
+  grid-template-rows:auto auto;
+  align-items:center;
+  column-gap:9px;
+  row-gap:6px;
+  margin-top:5px;
+}
+#carousel .slide.financial .donut-wrap{
+  grid-column:1;
+  grid-row:1;
+  width:100%;
+  max-width:104px;
+  min-width:0;
+  justify-self:center;
+}
+#carousel .slide.financial .legend{
+  grid-column:2;
+  grid-row:1;
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:4px;
+  min-width:0;
+  width:100%;
+  align-items:start;
+}
+#carousel .slide.financial .legend>div{min-width:0;text-align:center}
+#carousel .slide.financial .fin-label{font-size:9px;line-height:1.45;white-space:normal;overflow-wrap:anywhere}
+#carousel .slide.financial .fin-percent{font-size:17px;line-height:1.15}
+#carousel .slide.financial .fin-detail{font-size:8px;line-height:1.4;white-space:normal;overflow-wrap:anywhere}
+#carousel .slide.financial .summary{
+  grid-column:1 / -1;
+  grid-row:2;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  width:100%;
+  min-width:0;
+  min-height:34px;
+  margin:0;
+  padding:4px 8px;
+  border-right:0;
+  border-top:1px solid var(--line);
+  text-align:center;
+}
+#carousel .slide.financial .summary-icon{display:flex;align-items:center;margin:0;font-size:18px;flex:0 0 auto}
+#carousel .slide.financial .summary-label{font-size:9px;min-width:0}
+#carousel .slide.financial .summary-value{font-size:13px;margin:0;white-space:nowrap;flex:0 0 auto}
+@media(max-width:360px){
+  #carousel .slide.financial .slide-body{grid-template-columns:minmax(70px,.62fr) minmax(0,1.9fr);column-gap:6px;row-gap:5px}
+  #carousel .slide.financial .donut-wrap{max-width:82px}
+  #carousel .slide.financial .fin-label{font-size:8px}
+  #carousel .slide.financial .fin-percent{font-size:15px}
+  #carousel .slide.financial .fin-detail{font-size:7px}
+}
