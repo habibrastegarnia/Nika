@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { syncOfficialCalendar, readOfficialCalendar } from '../src/calendar.js';
+import { syncOfficialCalendar, readOfficialCalendar, loadOfficialCalendar } from '../src/calendar.js';
 
 function fakeDb() {
   const rows = new Map();
@@ -51,6 +51,24 @@ test('تقویم رسمی از منبع سال منتشرشده دریافت و 
   assert.equal(cached[0].id.startsWith('holiday:'), true);
   assert.equal(cached.find(x => x.isOfficialHoliday).title, 'نوروز');
   assert.equal(cached.find(x => x.isOccasion).title, 'روز امید');
+});
+
+test('اولین بازدید تقویم سال جاری، کش را بدون انتظار برای کران روزانه پر می‌کند', async () => {
+  const db = fakeDb();
+  const fetcher = async url => {
+    const payload = url.endsWith('/meta.json') ? { years: [1405] }
+      : url.endsWith('/holidays.json') ? { year: 1405, items: [{ date: '1405-01-01', title: { fa: 'نوروز' } }] }
+      : { year: 1405, items: [
+          { date: '1405-01-02', title: { fa: 'مناسبت یک' } },
+          { date: '1405-01-03', title: { fa: 'مناسبت دو' } },
+          { date: '1405-01-04', title: { fa: 'مناسبت سه' } },
+          { date: '1405-01-05', title: { fa: 'مناسبت چهار' } }
+        ] };
+    return new Response(JSON.stringify(payload), { status: 200 });
+  };
+  const items = await loadOfficialCalendar(db, 1405, new Date('2026-11-28T12:00:00Z'), fetcher);
+  assert.equal(items.length, 5);
+  assert.equal((await readOfficialCalendar(db, 1405)).length, 5);
 });
 
 test('اگر سال بعد هنوز منتشر نشده باشد، داده‌ای برای آن ساخته نمی‌شود', async () => {
