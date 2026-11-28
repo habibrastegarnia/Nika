@@ -333,78 +333,70 @@ export async function publicMessagesPage() {
     if (item) openPublicMessageModal(item.dataset.publicMessage);
   };
 }
-export async function loadWeeklyCalendar() {
+export async function loadMonthlyDashboardCalendar() {
   const host = $('#weeklyCalendarDays'), eventsHost = $('#weeklyCalendarEvents'), rangeHost = $('#weeklyRange');
   if (!host || !eventsHost || !rangeHost) return;
   try {
-    const today = new Date();
-    const weekStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-    weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 1) % 7));
-    const dates = Array.from({ length: 7 }, (_, i) => {
-      const date = new Date(weekStart);
-      date.setDate(weekStart.getDate() + i);
-      const j = jOf(date);
-      const key = `${j.y}-${String(j.m).padStart(2, '0')}-${String(j.d).padStart(2, '0')}`;
-      return { date, ...j, key };
-    });
-    const months = [...new Set(dates.map(d => `${d.y}-${String(d.m).padStart(2, '0')}`))];
-    const responses = await Promise.all(months.map(month => api(`/events?month=${month}`)));
-    const allItems = responses.flatMap(response => Array.isArray(response?.items) ? response.items : []);
-    const buildingItems = allItems.filter(event => !String(event.id).startsWith('holiday:'));
-    const holidayDates = new Set(allItems.filter(event => event.isOfficialHoliday).map(event => event.event_date));
+    const today = jToday(), y = today.y, m = today.m;
+    const month = `${y}-${String(m).padStart(2, '0')}`;
+    const response = await api(`/events?month=${month}`);
+    const items = Array.isArray(response?.items) ? response.items : [];
     const byDate = new Map();
-    buildingItems.forEach(event => {
-      if (!byDate.has(event.event_date)) byDate.set(event.event_date, []);
-      byDate.get(event.event_date).push(event);
+    items.forEach(item => {
+      if (!byDate.has(item.event_date)) byDate.set(item.event_date, []);
+      byDate.get(item.event_date).push(item);
     });
-    const weekdays = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
-    const todayKey = dates.find(d => d.date.toDateString() === today.toDateString())?.key;
-    const nowTime = `${String(today.getHours()).padStart(2, '0')}:${String(today.getMinutes()).padStart(2, '0')}`;
-    const nextWeeklyEvent = buildingItems
-      .filter(event => event.event_date >= todayKey && (event.event_date > todayKey || !event.event_time || String(event.event_time) >= nowTime))
+    const buildingItems = items.filter(item => !String(item.id).startsWith('holiday:'));
+    const nextEvent = buildingItems
+      .filter(item => item.event_date >= month + '-01')
       .sort((a, b) => a.event_date.localeCompare(b.event_date) || String(a.event_time || '').localeCompare(String(b.event_time || '')))[0];
-    const nextWeeklyEventDate = nextWeeklyEvent?.event_date;
-    const dayLabels = dates.map((day, i) => html`<span class="dow">${weekdays[i]}</span>`);
-    const dayCells = dates.map((day, i) => {
-      const dayEvents = byDate.get(day.key) || [];
-      const pulse = day.key === nextWeeklyEventDate;
-      const holiday = holidayDates.has(day.key) || i === 6;
-      return html`<span class="day-cell ${dayEvents.length ? 'event' : ''} ${holiday ? 'holiday' : ''} ${day.key === todayKey ? 'today' : ''} ${pulse ? 'next-event' : ''}" ${dayEvents.length ? raw(`role="button" tabindex="0" data-weekly-day="${day.key}" aria-label="${weekdays[i]} ${faN(day.d)}، مشاهده رویدادها"`) : ''}><b class="day-number">${faN(day.d)}</b></span>`;
-    });
-    host.innerHTML = join([...dayLabels, ...dayCells]);
-    const first = dates[0], last = dates[6];
-    rangeHost.textContent = first.m === last.m
-      ? `${faN(first.d)} تا ${faN(last.d)} ${JM[first.m - 1]} ${faN(first.y)}`
-      : `${faN(first.d)} ${JM[first.m - 1]} تا ${faN(last.d)} ${JM[last.m - 1]}`;
-    eventsHost.innerHTML = '';
+    const nextEventDate = nextEvent?.event_date;
+    const start = monthStart(y, m), len = monthLen(y, m), lead = (start.getUTCDay() + 1) % 7;
+    const weekdays = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'];
+    const cells = weekdays.map(day => html`<span class="dow">${day}</span>`);
+    for (let i = 0; i < lead; i++) cells.push(html`<span class="blank"></span>`);
+    for (let d = 1; d <= len; d++) {
+      const key = `${month}-${String(d).padStart(2, '0')}`;
+      const dayItems = byDate.get(key) || [];
+      const holiday = items.some(item => item.event_date === key && item.isOfficialHoliday);
+      const weekday = new Date(start.getTime() + (d - 1) * 864e5).getUTCDay();
+      const isToday = y === today.y && m === today.m && d === today.d;
+      const pulse = key === nextEventDate;
+      cells.push(html`<span class="day-cell ${dayItems.length ? 'event' : ''} ${holiday || weekday === 5 ? 'holiday' : ''} ${isToday ? 'today' : ''} ${pulse ? 'next-event' : ''}" ${dayItems.length ? raw(`role="button" tabindex="0" data-month-day="${key}" aria-label="مشاهده رویدادهای روز ${faN(d)}"`) : ''}><b class="day-number">${faN(d)}</b></span>`);
+    }
+    host.innerHTML = join(cells);
+    rangeHost.textContent = `${JM[m - 1]} ${faN(y)}`;
+    eventsHost.innerHTML = '<div class="weekly-empty">برای مشاهده رویدادها، روز مشخص‌شده را انتخاب کنید.</div>';
     const showDayEvents = key => {
-      const dayEvents = byDate.get(key) || [];
-      if (!dayEvents.length) return;
-      const day = dates.find(d => d.key === key);
-      eventsHost.innerHTML = join(dayEvents.map(event => html`<div class="weekly-event"><div><strong>${event.title}</strong><small>${day ? weekdays[dates.indexOf(day)] + ' ' + faN(day.d) + ' ' + JM[day.m - 1] : ''}${event.event_time ? ' · ' + normFa(event.event_time) : ''}</small></div>${event.body ? html`<p>${event.body}</p>` : ''}</div>`));
-      host.querySelectorAll('[data-weekly-day]').forEach(cell => cell.classList.toggle('selected', cell.dataset.weeklyDay === key));
+      const dayItems = byDate.get(key) || [];
+      if (!dayItems.length) return;
+      const day = Number(key.slice(8, 10));
+      eventsHost.innerHTML = join(dayItems.map(item => html`<div class="weekly-event"><div><strong>${item.title}</strong><small>${faN(day)} ${JM[m - 1]}${item.event_time ? ' · ' + normFa(item.event_time) : ''}${item.isOfficialHoliday ? ' · تعطیل رسمی' : item.isOccasion ? ' · مناسبت تقویمی' : ''}</small></div>${item.body ? html`<p>${item.body}</p>` : ''}</div>`));
+      host.querySelectorAll('[data-month-day]').forEach(cell => cell.classList.toggle('selected', cell.dataset.monthDay === key));
     };
     host.onclick = event => {
-      const cell = event.target.closest('[data-weekly-day]');
-      if (cell) showDayEvents(cell.dataset.weeklyDay);
+      const cell = event.target.closest('[data-month-day]');
+      if (cell) showDayEvents(cell.dataset.monthDay);
     };
     host.onkeydown = event => {
       if (event.key !== 'Enter' && event.key !== ' ') return;
-      const cell = event.target.closest('[data-weekly-day]');
+      const cell = event.target.closest('[data-month-day]');
       if (!cell) return;
       event.preventDefault();
-      showDayEvents(cell.dataset.weeklyDay);
+      showDayEvents(cell.dataset.monthDay);
     };
+    const allButton = $('#weeklyCalendarAll');
+    if (allButton) allButton.onclick = () => open(() => calendarPage(y, m), { root: true });
   } catch (error) {
-    rangeHost.textContent = 'هفته جاری';
+    rangeHost.textContent = 'تقویم ماهانه';
     host.innerHTML = '';
     eventsHost.innerHTML = '<div class="weekly-empty">دریافت تقویم در حال حاضر ممکن نیست.</div>';
-    console.warn('Nika weekly calendar:', error);
+    console.warn('Nika monthly dashboard calendar:', error);
   }
 }
 export async function loadHome() {
   fillHeader();
-  await Promise.allSettled([loadDashboard(), loadLatestNotice(), loadPublicMessages(), loadWeeklyCalendar()]);
+  await Promise.allSettled([loadDashboard(), loadLatestNotice(), loadPublicMessages(), loadMonthlyDashboardCalendar()]);
 }
 
 // ====================== مقررات و مصوبات ======================
@@ -428,7 +420,7 @@ export async function calendarPage(y, m) {
   const canEdit = canManageCalendarEvents();
   const buildingItems = items.filter(event => !String(event.id).startsWith('holiday:'));
   // رویدادهای ساختمان و تعطیلات جداگانه برای نشانه‌گذاری روزها نگهداری می‌شوند.
-  const byDay = {}; buildingItems.forEach(e => (byDay[+e.event_date.slice(8, 10)] ||= []).push(e));
+  const byDay = {}; items.forEach(e => (byDay[+e.event_date.slice(8, 10)] ||= []).push(e));
   const holidayDays = new Set(items.filter(event => event.isOfficialHoliday).map(event => +event.event_date.slice(8, 10)));
   const todayKey = `${t.y}-${String(t.m).padStart(2, '0')}-${String(t.d).padStart(2, '0')}`;
   const clock = new Date(), nowTime = `${String(clock.getHours()).padStart(2, '0')}:${String(clock.getMinutes()).padStart(2, '0')}`;
@@ -444,7 +436,7 @@ export async function calendarPage(y, m) {
     const hasEvent = !!byDay[d], isToday = y === t.y && m === t.m && d === t.d;
     const isHoliday = holidayDays.has(d) || new Date(start.getTime() + (d - 1) * 864e5).getUTCDay() === 5;
     const isNextEvent = dateKey === nextEventDate;
-    cells.push(html`<span class="day-cell ${hasEvent ? 'event' : ''} ${isHoliday ? 'holiday' : ''} ${isToday ? 'today' : ''} ${isNextEvent ? 'next-event' : ''}" ${hasEvent ? raw(`data-day="${d}"`) : ''}><b class="day-number">${faN(d)}</b></span>`);
+    cells.push(html`<span class="day-cell ${hasEvent ? 'event' : ''} ${isHoliday ? 'holiday' : ''} ${isToday ? 'today' : ''} ${isNextEvent ? 'next-event' : ''}" ${hasEvent ? raw(`role="button" tabindex="0" data-day="${d}" aria-label="مشاهده رویدادهای روز ${faN(d)}"`) : ''}><b class="day-number">${faN(d)}</b></span>`);
   }
   const prev = m === 1 ? [y - 1, 12] : [y, m - 1], next = m === 12 ? [y + 1, 1] : [y, m + 1];
   const eventFields = [
@@ -456,8 +448,20 @@ export async function calendarPage(y, m) {
     { name: 'recurrenceUntil', label: 'پایان تکرار (اختیاری)', type: 'date', dateSeparator: '-', dir: 'ltr', optional: true }
   ];
   const v = route('خانه', 'تقویم ساختمان', 'جلسات، سرویس‌ها و رویدادهای پیش‌رو', html`${canEdit ? html`<div class="page-card"><h3>ثبت رویداد جدید</h3><form id="eventNew" class="page-form" novalidate>${fields(eventFields)}<button class="page-btn full" type="submit">ثبت رویداد</button></form></div>` : ''}
-    <div class="page-card"><div class="cal-nav"><button class="page-btn sm secondary" id="calPrev">‹ ماه قبل</button><strong>${JM[m - 1]} ${faN(y)}</strong><button class="page-btn sm secondary" id="calNext">ماه بعد ›</button></div><div class="page-calendar">${cells}</div></div>
-    ${html`<div class="page-card"><h3>رویدادهای ساختمان · ${JM[m - 1]}</h3>${buildingItems.length ? html`<div class="page-timeline">${buildingItems.map(e => html`<div class="page-event"><strong>${e.title}</strong><small>${faN(+e.event_date.slice(8, 10))} ${JM[m - 1]}${e.event_time ? ' · ' + normFa(e.event_time) : ''}${e.isHoliday ? ' · ' + (e.isOfficialHoliday ? 'تعطیل رسمی' : 'مناسبت') : ''}</small>${e.body ? html`<p>${e.body}</p>` : ''}${canEdit && !e.isHoliday ? html`<div class="row-actions">${e.recurrence !== 'none' ? html`<button class="page-btn sm secondary" data-event-edit-occ="${e.id}" data-occ-date="${e.recurrence_date}">ویرایش این نوبت</button><button class="page-btn sm danger" data-event-delete-occ="${e.id}" data-occ-date="${e.recurrence_date}">حذف این نوبت</button>` : ''}<button class="page-btn sm secondary" data-event-edit="${e.id}">ویرایش ${e.recurrence !== 'none' ? 'سری' : 'رویداد'}</button><button class="page-btn sm danger" data-event-delete="${e.id}">حذف ${e.recurrence !== 'none' ? 'کل سری' : 'رویداد'}</button></div>` : ''}</div>` )}</div>` : html`<div class="page-empty">رویدادی برای این ماه ثبت نشده است.</div>`}</div>`}`);
+    <div class="page-card"><div class="cal-nav"><button class="page-btn sm secondary" id="calPrev">‹ ماه قبل</button><strong>${JM[m - 1]} ${faN(y)}</strong><button class="page-btn sm secondary" id="calNext">ماه بعد ›</button></div><div class="page-calendar" id="mainCalendarDays">${cells}</div><div class="weekly-events" id="mainCalendarDayEvents"><div class="weekly-empty">برای مشاهده رویدادهای یک روز، شماره آن را انتخاب کنید.</div></div></div>
+    ${html`<div class="page-card"><h3>رویدادهای ساختمان · ${JM[m - 1]}</h3>${buildingItems.length ? html`<div class="page-timeline">${buildingItems.map(e => html`<div class="page-event"><strong>${e.title}</strong><small>${faN(+e.event_date.slice(8, 10))} ${JM[m - 1]}${e.event_time ? ' · ' + normFa(e.event_time) : ''}</small>${e.body ? html`<p>${e.body}</p>` : ''}${canEdit ? html`<div class="row-actions">${e.recurrence !== 'none' ? html`<button class="page-btn sm secondary" data-event-edit-occ="${e.id}" data-occ-date="${e.recurrence_date}">ویرایش این نوبت</button><button class="page-btn sm danger" data-event-delete-occ="${e.id}" data-occ-date="${e.recurrence_date}">حذف این نوبت</button>` : ''}<button class="page-btn sm secondary" data-event-edit="${e.id}">ویرایش ${e.recurrence !== 'none' ? 'سری' : 'رویداد'}</button><button class="page-btn sm danger" data-event-delete="${e.id}">حذف ${e.recurrence !== 'none' ? 'کل سری' : 'رویداد'}</button></div>` : ''}</div>` )}</div>` : html`<div class="page-empty">رویدادی برای این ماه ثبت نشده است.</div>`}</div>`}
+    ${html`<div class="page-card"><h3>مناسبت‌های تقویم رسمی · ${JM[m - 1]}</h3>${items.filter(e => String(e.id).startsWith('holiday:')).length ? html`<div class="page-timeline official-calendar-list">${items.filter(e => String(e.id).startsWith('holiday:')).map(e => html`<div class="page-event"><strong>${e.title}</strong><small>${faN(+e.event_date.slice(8, 10))} ${JM[m - 1]} · ${e.isOfficialHoliday ? 'تعطیل رسمی' : 'مناسبت غیرتعطیل'}</small>${e.body ? html`<p>${e.body}</p>` : ''}</div>`)}</div>` : html`<div class="page-empty">برای این ماه مناسبتی در داده‌های تقویم رسمی موجود نیست.</div>`}</div>`}
+  const dayEventsHost = $('#mainCalendarDayEvents', v), dayCalendarHost = $('#mainCalendarDays', v);
+  const showCalendarDay = day => {
+    const dayItems = byDay[day] || [];
+    if (!dayEventsHost || !dayItems.length) return;
+    dayEventsHost.innerHTML = join(dayItems.map(item => html`<div class="weekly-event"><div><strong>${item.title}</strong><small>${faN(day)} ${JM[m - 1]}${item.event_time ? ' · ' + normFa(item.event_time) : ''}${item.isOfficialHoliday ? ' · تعطیل رسمی' : item.isOccasion ? ' · مناسبت تقویمی' : ''}</small></div>${item.body ? html`<p>${item.body}</p>` : ''}</div>`));
+    dayCalendarHost.querySelectorAll('[data-day]').forEach(cell => cell.classList.toggle('selected', Number(cell.dataset.day) === day));
+  };
+  if (dayCalendarHost) {
+    dayCalendarHost.onclick = event => { const cell = event.target.closest('[data-day]'); if (cell) showCalendarDay(Number(cell.dataset.day)); };
+    dayCalendarHost.onkeydown = event => { if (event.key !== 'Enter' && event.key !== ' ') return; const cell = event.target.closest('[data-day]'); if (!cell) return; event.preventDefault(); showCalendarDay(Number(cell.dataset.day)); };
+  }
   $('#calPrev', v).onclick = () => open(() => calendarPage(...prev), { replace: true });
   $('#calNext', v).onclick = () => open(() => calendarPage(...next), { replace: true });
   const form = $('#eventNew', v);
