@@ -1012,3 +1012,31 @@ html[data-theme="light"] .weekly-event p{color:#687991}
   #carousel .slide.financial .fin-label{font-size:8px}
   #carousel .slide.financial .fin-percent{font-size:15px}
 }
+
+
+/* Keep the finance period selector visible beside the slide title */
+#carousel .slide.financial .slide-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:nowrap;
+  gap:8px;
+}
+#carousel .slide.financial .slide-head>div{
+  flex:1 1 auto;
+  min-width:0;
+}
+#carousel .slide.financial .slide-head>.month{
+  display:block;
+  visibility:visible;
+  opacity:1;
+  position:relative;
+  flex:0 0 auto;
+  min-width:94px;
+  width:auto;
+  max-width:42%;
+  margin:0;
+}
+@media(max-width:360px){
+  #carousel .slide.financial .slide-head>.month{min-width:88px;padding:7px 8px;font-size:10px}
+}
