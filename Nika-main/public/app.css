@@ -1040,3 +1040,22 @@ html[data-theme="light"] .weekly-event p{color:#687991}
 @media(max-width:360px){
   #carousel .slide.financial .slide-head>.month{min-width:88px;padding:7px 8px;font-size:10px}
 }
+
+
+/* Monthly dashboard calendar */
+.weekly .weekly-calendar{grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin:7px 0 6px}
+.weekly .weekly-calendar span.day-cell{height:25px;min-height:25px;border-radius:7px;cursor:pointer}
+.weekly .weekly-calendar span.day-cell.event{background:rgba(22,163,106,.12)}
+.weekly .weekly-calendar span.day-cell.selected{outline:1px solid #55c98d;outline-offset:-1px}
+.weekly .weekly-calendar .day-number{width:22px;height:22px;font-size:10px}
+.weekly .weekly-calendar span.day-cell.next-event .day-number,
+.page-calendar span.day-cell.next-event .day-number{border:2px solid #16a36a;animation:calendarEventRing 1.8s ease-in-out infinite}
+.weekly .weekly-calendar span.day-cell.holiday .day-number,
+.page-calendar span.day-cell.holiday .day-number{color:#ef626b}
+.weekly-events{max-height:76px;overflow:auto}
+.weekly-event{display:block}
+.weekly-event>div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.weekly-event p{margin:4px 0 0;font-size:10px;line-height:1.6}
+.page-calendar .day-cell[role="button"]{cursor:pointer}
+.page-calendar .day-cell.selected{outline:2px solid #55c98d;outline-offset:-2px}
+.official-calendar-list .page-event{border-right:3px solid #5c91ce}
