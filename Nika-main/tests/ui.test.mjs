@@ -162,3 +162,23 @@ test('انتخابگر ماه در سربرگ اسلاید وضعیت مالی �
   assert.match(css, /#carousel \.slide\.financial \.slide-head>\.month\{[\s\S]*?display:block;[\s\S]*?visibility:visible/);
   assert.match(css, /#carousel \.slide\.financial \.slide-head>\.month\{[\s\S]*?flex:0 0 auto/);
 });
+
+
+test('اسلاید خانه تقویم ماهانه و انتخاب‌پذیر دارد و میانبر مناسبت‌های رسمی را جدا نشان می‌دهد', async () => {
+  const [html, pages, css] = await Promise.all([
+    readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
+    readFile(new URL('../public/js/pages.js', import.meta.url), 'utf8'),
+    readFile(new URL('../public/app.css', import.meta.url), 'utf8')
+  ]);
+  assert.match(html, /aria-label="تقویم ماهانه ساختمان"/);
+  assert.match(html, /id="weeklyCalendarDays"/);
+  assert.match(pages, /export async function loadMonthlyDashboardCalendar\(\)/);
+  assert.match(pages, /for \(let d = 1; d <= len; d\+\+\)/);
+  assert.match(pages, /data-month-day=/);
+  assert.match(pages, /host\.onclick = event =>/);
+  assert.match(pages, /const dayItems = items\.filter\(e => String\(e\.id\)\.startsWith\('holiday:'\)\)/);
+  assert.match(pages, /مناسبت‌های تقویم رسمی/);
+  assert.match(pages, /data-day=/);
+  assert.match(pages, /dayCalendarHost\.onclick = event =>/);
+  assert.match(css, /\.weekly \.weekly-calendar span\.day-cell\.selected/);
+});
