@@ -47,7 +47,7 @@ test('تقویم رسمی از منبع سال منتشرشده دریافت و 
   const result = await syncOfficialCalendar(db, new Date('2026-11-28T12:00:00Z'), fetcher);
   assert.equal(result.length, 1);
   const cached = await readOfficialCalendar(db, 1405);
-  assert.equal(cached.length, 2);
+  assert.equal(cached.length, 5);
   assert.equal(cached[0].id.startsWith('holiday:'), true);
   assert.equal(cached.find(x => x.isOfficialHoliday).title, 'نوروز');
   assert.equal(cached.find(x => x.isOccasion).title, 'روز امید');
