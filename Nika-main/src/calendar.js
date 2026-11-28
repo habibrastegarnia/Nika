@@ -95,4 +95,24 @@ export async function readOfficialCalendar(db, year) {
   }
 }
 
+
+// اولین بازدید در سال جاری، پیش از اجرای کران روزانه نیز کش را پر می‌کند.
+// Promise مشترک، درخواست‌های هم‌زمان ماه‌های تقویم را تا حد امکان یکی می‌کند.
+let bootstrapSyncPromise = null;
+export async function loadOfficialCalendar(db, year, now = new Date(), fetcher = fetch) {
+  const cached = await readOfficialCalendar(db, year);
+  if (cached) return cached;
+  const currentYear = Number(new Intl.DateTimeFormat('en-US-u-ca-persian', {
+    timeZone: 'Asia/Tehran', year: 'numeric'
+  }).formatToParts(now).find(part => part.type === 'year')?.value);
+  if (Number(year) !== currentYear) return null;
+  if (!bootstrapSyncPromise) {
+    bootstrapSyncPromise = syncOfficialCalendar(db, now, fetcher)
+      .catch(error => { console.error('official calendar initial sync failed', error); return []; })
+      .finally(() => { bootstrapSyncPromise = null; });
+  }
+  await bootstrapSyncPromise;
+  return readOfficialCalendar(db, year);
+}
+
 export const OFFICIAL_CALENDAR_SOURCE = SOURCE_HOME;
