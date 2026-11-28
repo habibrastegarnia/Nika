@@ -158,7 +158,7 @@ test('اسلاید خانه تقویم ماهانه و انتخاب‌پذیر �
   assert.match(pages, /for \(let d = 1; d <= len; d\+\+\)/);
   assert.match(pages, /data-month-day=/);
   assert.match(pages, /host\.onclick = event =>/);
-  assert.match(pages, /const dayItems = items\.filter\(e => String\(e\.id\)\.startsWith\('holiday:'\)\)/);
+  assert.match(pages, /const officialItems = items\.filter\(e => String\(e\.id\)\.startsWith\('holiday:'\)\)/);
   assert.match(pages, /مناسبت‌های تقویم رسمی/);
   assert.match(pages, /data-day=/);
   assert.match(pages, /dayCalendarHost\.onclick = event =>/);
