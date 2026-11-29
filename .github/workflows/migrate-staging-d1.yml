@@ -1,0 +1,56 @@
+name: Apply isolated staging D1 migrations
+
+on:
+  push:
+    branches:
+      - staging/isolated-d1-preview-clean
+    paths:
+      - "wrangler.preview-migrations.jsonc"
+      - "Nika-main/migrations/**"
+      - ".github/workflows/migrate-staging-d1.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nika-staging-d1-migrations
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the exact staging commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify the migration target is the isolated staging database
+        shell: bash
+        run: |
+          grep -Fq 'database_name = "nika-staging"' wrangler.preview-migrations.jsonc
+          grep -Fq 'database_id = "a16268df-8e9d-435e-ad0c-7098ad7aa01b"' wrangler.preview-migrations.jsonc
+          grep -Fq '"migrations_dir": "Nika-main/migrations"' wrangler.preview-migrations.jsonc
+
+      - name: List pending staging migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 d1 migrations list nika-staging --remote --config wrangler.preview-migrations.jsonc
+
+      - name: Apply migrations to staging only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 d1 migrations apply nika-staging --remote --config wrangler.preview-migrations.jsonc
+
+      - name: Verify migration status
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 d1 migrations list nika-staging --remote --config wrangler.preview-migrations.jsonc
