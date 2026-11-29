@@ -332,3 +332,27 @@ BEGIN SELECT RAISE(ABORT,'CHAIR_TENURE_IMMUTABLE'); END;
 CREATE TRIGGER trg_tenure_no_delete
 BEFORE DELETE ON chair_tenures
 BEGIN SELECT RAISE(ABORT,'CHAIR_TENURE_NO_DELETE'); END;
+
+
+-- Additional invariants: a completed transfer can grant at most one tenure.
+CREATE UNIQUE INDEX ux_chair_tenure_grant_transfer
+  ON chair_tenures(granted_by_transfer_id);
+
+-- A closed tenure is terminal; it cannot be reopened or rewritten.
+CREATE TRIGGER trg_tenure_no_reopen
+BEFORE UPDATE OF ended_at,ended_by_transfer_id ON chair_tenures
+WHEN OLD.ended_at IS NOT NULL
+ AND (NEW.ended_at IS NOT OLD.ended_at OR NEW.ended_by_transfer_id IS NOT OLD.ended_by_transfer_id)
+BEGIN SELECT RAISE(ABORT,'CHAIR_TENURE_ALREADY_CLOSED'); END;
+
+-- Completion timestamp and chair identity are immutable after completion.
+CREATE TRIGGER trg_ct_completed_at_immutable
+BEFORE UPDATE OF completed_at ON chair_transfers
+WHEN OLD.status='completed' AND NEW.completed_at IS NOT OLD.completed_at
+BEGIN SELECT RAISE(ABORT,'CHAIR_TRANSFER_COMPLETION_IMMUTABLE'); END;
+
+CREATE TRIGGER trg_roles_chair_protected
+BEFORE UPDATE OF code,is_assignable ON roles
+WHEN (OLD.code='chair' AND (NEW.code<>'chair' OR NEW.is_assignable<>0))
+  OR (NEW.code='chair' AND NEW.is_assignable<>0)
+BEGIN SELECT RAISE(ABORT,'CHAIR_ROLE_CONFIGURATION_PROTECTED'); END;
