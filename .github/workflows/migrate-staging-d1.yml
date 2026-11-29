@@ -54,3 +54,13 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx --yes wrangler@4 d1 migrations list nika-staging --remote --config wrangler.preview-migrations.jsonc
+
+      - name: Smoke-test the isolated Preview Worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE_URL="https://staging-isolated-d1-preview-clean-nika-homepage.habib-rastegarnia.workers.dev"
+          curl --fail --silent --show-error "$BASE_URL/api/health" > /tmp/nika-health.json
+          python -c "import json; d=json.load(open('/tmp/nika-health.json')); assert d.get('ok') is True and d.get('app') == 'nika', d; print('Preview health endpoint: OK')"
+          curl --fail --silent --show-error "$BASE_URL/api/config-check" > /tmp/nika-config.json
+          python -c "import json; d=json.load(open('/tmp/nika-config.json')); assert d.get('db') is True and d.get('jwt') is True and d.get('bootstrap') is True and d.get('initialized') is False, d; print('Preview DB binding and secrets: OK; no test accounts exist yet.')"
