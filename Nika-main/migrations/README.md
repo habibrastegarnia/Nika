@@ -30,3 +30,7 @@ These migrations define a fresh, isolated staging schema. They are not an upgrad
 - Chair succession must complete in one D1 batch: insert pending transfer, mark it completed (which closes the old tenure), then insert the new tenure.
 - Use the same UTC ISO-8601 `YYYY-MM-DDTHH:MM:SSZ` format for all persisted timestamps compared lexicographically.
 - Run schema and negative-path tests against a disposable local SQLite database and then a new dedicated staging D1 before enabling the preview application. These migrations have not yet been executed or validated against D1.
+
+## Preview binding warning
+
+The branch-level `wrangler.toml` currently still declares the existing `nika-staging` D1 binding for Worker Previews. That database is not the new isolated database for these migrations. Do not open or exercise the Preview Worker against that binding for application tests, and do not run these migrations through the current Preview config. A separate D1 must be provisioned and its ID wired into the Preview configuration before the application can be safely exercised.
