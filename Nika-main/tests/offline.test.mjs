@@ -22,3 +22,20 @@ test('کش آفلاین query version را هنگام بازیابی نادید�
   assert.match(source, /caches\.match\('\/',\s*\{\s*ignoreSearch:\s*true\s*\}\)/);
   assert.match(source, /caches\.open\(CACHE\)\.then\(c\s*=>\s*c\.put\(r,\s*copy\)\)\.catch/);
 });
+
+
+test('فایل پشتیبان همه جدول‌های افزوده‌شده و کلیدهای مرکب آفلاین را پوشش می‌دهد', async () => {
+  const backup = await readFile(new URL('../src/backups.js', import.meta.url), 'utf8');
+  const archive = await readFile(new URL('../public/offline-archive.html', import.meta.url), 'utf8');
+  for (const table of [
+    'public_user_submissions',
+    'notice_comments',
+    'notice_reactions',
+    'event_occurrences',
+    'official_calendar_cache'
+  ]) {
+    assert.match(backup, new RegExp("'" + table + "'"));
+  }
+  assert.match(archive, /table==='message_reads'\)return row\.message_id\+'\\|'\+row\.user_id/);
+  assert.match(archive, /table==='official_calendar_cache'\)return String\(row\.year\)/);
+});
