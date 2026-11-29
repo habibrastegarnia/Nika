@@ -20,6 +20,11 @@ const context = await browser.newContext({
 });
 const page = await context.newPage();
 const results = [];
+const diagnostics = { console: [], pageErrors: [], failedRequests: [], responses: [] };
+page.on('console', msg => { if (msg.type() === 'error') diagnostics.console.push(msg.text()); });
+page.on('pageerror', err => diagnostics.pageErrors.push(String(err)));
+page.on('requestfailed', req => diagnostics.failedRequests.push({ url: req.url(), error: req.failure()?.errorText }));
+page.on('response', res => { if (res.status() >= 400) diagnostics.responses.push({ url: res.url(), status: res.status() }); });
 const waitForApp = async () => {
   await page.locator('.phone').waitFor({ state: 'visible', timeout: 20000 });
   await page.waitForTimeout(1400);
@@ -27,6 +32,15 @@ const waitForApp = async () => {
 
 try {
   await page.goto(baseURL, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.waitForTimeout(5000);
+  if (!(await page.locator('#nikaIdentifier').isVisible().catch(() => false))) {
+    await page.screenshot({ path: path.join(outDir, 'diagnostic-initial-page.png'), fullPage: true });
+    await fs.writeFile(path.join(outDir, 'diagnostic-initial-page.html'), await page.content(), 'utf8');
+    await fs.writeFile(path.join(outDir, 'diagnostic-initial-page.json'), JSON.stringify({
+      url: page.url(), title: await page.title(), bodyText: (await page.locator('body').innerText().catch(() => '')).slice(0, 12000), diagnostics
+    }, null, 2), 'utf8');
+    throw new Error('فرم ورود در صفحه اولیه نمایش داده نشد؛ تصویر، HTML و گزارش خطا برای بررسی ذخیره شد.');
+  }
   await page.locator('#nikaIdentifier').waitFor({ state: 'visible', timeout: 20000 });
   await page.locator('#nikaIdentifier').fill(username);
   await page.locator('#nikaPassword').fill(password);
