@@ -100,7 +100,7 @@ try {
     capturedAt: new Date().toISOString(),
     baseURL,
     theme: 'light',
-    note: 'Screenshots use the application's native light theme. Review for personal or financial information before brochure publication.',
+    note: "Screenshots use the application native light theme. Review for personal or financial information before brochure publication.",
     results
   }, null, 2), 'utf8');
   console.log(JSON.stringify(results, null, 2));
