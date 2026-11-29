@@ -1,0 +1,40 @@
+# Nika — isolated staging migrations
+
+These migrations define a fresh, isolated staging schema. They are not an upgrade path for the legacy production or staging databases.
+
+## Order
+
+1. `0001_identity.sql` — users, roles, permissions, sessions, bootstrap grant and chair tenure governance
+2. `0002_documents.sql` — R2 object metadata
+3. `0003_units.sql` — units 101–804, ownership/residency memberships, and chair eligibility guards
+4. `0004_funds_rates.sql` — monthly and ownership funds and effective-dated rates
+5. `0005_charges_liabilities.sql` — charges and person-specific liabilities
+6. `0006_ledger.sql` — append-only ledger
+7. `0007_payments.sql` — payments and liability allocations
+8. `0008_expenses.sql` — expenses and unit shares
+9. `0009_comms.sql` — requests, notices, messages and notifications
+10. `0010_audit_backup.sql` — append-only audit log and backup run records
+
+## Isolation rules
+
+- Apply only to a newly provisioned, dedicated staging D1 database.
+- Do not apply to `nika-db` or `nika-staging`.
+- Do not bind these migrations to the production Worker.
+- No SQL has been run by this commit; no D1 database, secret, or deployment has been created or changed.
+- Bootstrap grant rows contain only SHA-256 hashes. Raw bootstrap secrets must remain outside D1 and must never be logged.
+
+## Important implementation contract
+
+- The application must resolve chair authority from the single active `chair_tenures` row. The `chair` role is deliberately non-assignable through `user_roles`.
+- Bootstrap insertion must bind the SHA-256 hash and derive `bootstrap_grant_id` from the matching, unconsumed, unexpired `bootstrap_grants` row in the same INSERT statement. Never accept the grant row ID from the client.
+- Chair succession must complete in one D1 batch: insert pending transfer, mark it completed (which closes the old tenure), then insert the new tenure.
+- Use the same UTC ISO-8601 `YYYY-MM-DDTHH:MM:SSZ` format for all persisted timestamps compared lexicographically.
+- Run schema and negative-path tests against a disposable local SQLite database and then a new dedicated staging D1 before enabling the preview application. These migrations have not yet been executed or validated against D1.
+
+## Preview binding warning
+
+The branch-level `wrangler.toml` currently still declares the existing `nika-staging` D1 binding for Worker Previews. That database is not the new isolated database for these migrations. Do not open or exercise the Preview Worker against that binding for application tests, and do not run these migrations through the current Preview config. A separate D1 must be provisioned and its ID wired into the Preview configuration before the application can be safely exercised.
+
+## Current application migration history
+
+The application already has an active, separate migration history in `Nika-main/migrations`. These fresh-schema files deliberately live in `Nika-main/migrations-v2` and must not be mixed into the existing migration runner. The active preview Worker still references the legacy `nika-staging` database; do not use it for this fresh-schema set.
