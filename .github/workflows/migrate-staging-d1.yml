@@ -5,13 +5,13 @@ on:
     branches:
       - staging/isolated-d1-preview-clean
     paths:
-      - "Nika-main/migrations/**"
+      - "Nika-main/migrations-v2/**"
       - ".github/workflows/migrate-staging-d1.yml"
   pull_request:
     branches:
       - staging/isolated-d1-preview-clean
     paths:
-      - "Nika-main/migrations/**"
+      - "Nika-main/migrations-v2/**"
       - ".github/workflows/migrate-staging-d1.yml"
 
 permissions:
@@ -27,14 +27,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -f Nika-main/migrations/0001_identity.sql
-          test -f Nika-main/migrations/0002_documents.sql
-          test -f Nika-main/migrations/0003_units.sql
-          test -f Nika-main/migrations/0004_funds_rates.sql
-          test -f Nika-main/migrations/0005_charges_liabilities.sql
-          test -f Nika-main/migrations/0006_ledger.sql
-          test -f Nika-main/migrations/0007_payments.sql
-          test -f Nika-main/migrations/0008_expenses.sql
-          test -f Nika-main/migrations/0009_comms.sql
-          test -f Nika-main/migrations/0010_audit_backup.sql
+          test -f Nika-main/migrations-v2/0001_identity.sql
+          test -f Nika-main/migrations-v2/0002_documents.sql
+          test -f Nika-main/migrations-v2/0003_units.sql
+          test -f Nika-main/migrations-v2/0004_funds_rates.sql
+          test -f Nika-main/migrations-v2/0005_charges_liabilities.sql
+          test -f Nika-main/migrations-v2/0006_ledger.sql
+          test -f Nika-main/migrations-v2/0007_payments.sql
+          test -f Nika-main/migrations-v2/0008_expenses.sql
+          test -f Nika-main/migrations-v2/0009_comms.sql
+          test -f Nika-main/migrations-v2/0010_audit_backup.sql
           echo "All ten migration files are present."
