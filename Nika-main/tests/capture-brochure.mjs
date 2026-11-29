@@ -19,6 +19,8 @@ const context = await browser.newContext({
   timezoneId: 'Asia/Tehran'
 });
 const page = await context.newPage();
+// Capture the application's actual built-in light theme (the app reads this key on startup).
+await context.addInitScript(() => localStorage.setItem('nika-theme', 'light'));
 const results = [];
 const diagnostics = { console: [], pageErrors: [], failedRequests: [], responses: [] };
 page.on('console', msg => { if (msg.type() === 'error') diagnostics.console.push(msg.text()); });
@@ -75,9 +77,17 @@ try {
         results.push({ page: target.label, status: 'not-visible-or-not-permitted' });
         continue;
       }
-      await control.click();
-      await page.waitForTimeout(1300);
+      try {
+        await control.scrollIntoViewIfNeeded({ timeout: 5000 });
+        await control.click({ timeout: 8000, force: target.label === 'تابلوی ساختمان' });
+        await page.waitForTimeout(1300);
+      } catch (err) {
+        results.push({ page: target.label, status: 'navigation-failed', error: String(err).slice(0, 500) });
+        continue;
+      }
     }
+    const theme = await page.locator('html').getAttribute('data-theme');
+    if (theme !== 'light') throw new Error(`Light theme did not apply on ${target.label}; actual theme=${theme}`);
     await page.screenshot({
       path: path.join(outDir, target.file),
       fullPage: true,
@@ -89,7 +99,8 @@ try {
   await fs.writeFile(path.join(outDir, 'capture-report.json'), JSON.stringify({
     capturedAt: new Date().toISOString(),
     baseURL,
-    note: 'Screenshots are private workflow artifacts. Review for personal or financial information before brochure publication.',
+    theme: 'light',
+    note: 'Screenshots use the application's native light theme. Review for personal or financial information before brochure publication.',
     results
   }, null, 2), 'utf8');
   console.log(JSON.stringify(results, null, 2));
