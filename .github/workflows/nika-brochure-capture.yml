@@ -25,7 +25,7 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Sign in and capture accessible pages
         env:
-          NIKA_BASE_URL: https://nika.habib-rastegarnia.workers.dev
+          NIKA_BASE_URL: https://nika-homepage.habib-rastegarnia.workers.dev
           NIKA_USERNAME: ${{ secrets.NIKA_USERNAME }}
           NIKA_PASSWORD: ${{ secrets.NIKA_PASSWORD }}
         run: node Nika-main/tests/capture-brochure.mjs
