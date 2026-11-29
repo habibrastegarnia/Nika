@@ -19,6 +19,9 @@ jobs:
       - name: Check changed feature JavaScript syntax
         working-directory: Nika-main
         run: node --check src/content.js && node --check public/js/pages.js && node --check public/js/main.js && node --check public/js/admin.js
+      - name: Run offline archive regression tests
+        working-directory: Nika-main
+        run: node --no-warnings --test tests/offline.test.mjs
       - name: Run UI module identity regression tests
         working-directory: Nika-main
         run: node --no-warnings --test tests/ui.test.mjs

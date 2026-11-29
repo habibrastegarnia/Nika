@@ -8,8 +8,13 @@ const ARCHIVE_TABLES = [
   'resolutions', 'events', 'documents', 'finance_settings',
   'manager_delegations', 'expense_request_sequences',
   'expense_requests', 'expense_request_versions',
-  'expense_request_files', 'expense_request_history', 'backup_runs'
+  'expense_request_files', 'expense_request_history', 'backup_runs',
+  // جداول افزوده‌شده در مهاجرت‌های بعدی که برای بازیابی کامل لازم‌اند.
+  'public_user_submissions', 'notice_comments', 'notice_reactions',
+  'event_occurrences', 'official_calendar_cache'
 ];
+// عمداً خارج از آرشیو: sessions (نشست‌های ورود) و login_attempts (محدودکننده موقت ورود)؛
+// user_roles_new نیز جدول موقت مهاجرت 0004 است که به user_roles تبدیل شده است.
 
 function hex(buffer) {
   return [...new Uint8Array(buffer)].map(v => v.toString(16).padStart(2, '0')).join('');
@@ -48,7 +53,7 @@ R('GET', '/api/backups/export', { perm: 'backup.manage' }, async c => {
     }
     // فایل آرشیو برای گزارش‌گیری است؛ هیچ اعتبارنامه یا رمز هش‌شده‌ای وارد آن نمی‌شود.
     if (table === 'users') {
-      rows = rows.map(({ password_hash, password_salt, avatar_data, ...user }) => user); // تصویر پروفایل در آرشیو لازم نیست و حجم را زیاد می‌کند
+      rows = rows.map(({ password_hash, password_salt, ...user }) => user); // فقط اعتبارنامه‌ها حذف می‌شوند؛ داده‌ها و تصویر پروفایل حفظ می‌شوند
     }
     tables[table] = rows;
   }
