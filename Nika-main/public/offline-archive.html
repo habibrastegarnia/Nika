@@ -60,6 +60,8 @@ var esc=function(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){r
 var keyOf=function(table,row){
  if(table==='user_roles')return row.user_id+'|'+row.role;
  if(table==='manager_delegations')return row.delegator_user_id+'|'+row.delegator_role;
+ if(table==='message_reads')return row.message_id+'|'+row.user_id;
+ if(table==='official_calendar_cache')return String(row.year);
  return row.id;
 };
 function mergeBackups(list){
