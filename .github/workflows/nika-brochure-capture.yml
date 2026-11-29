@@ -1,0 +1,37 @@
+name: Capture Nika brochure screenshots
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout isolated capture branch
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+      - name: Sign in and capture accessible pages
+        env:
+          NIKA_BASE_URL: https://nika.habib-rastegarnia.workers.dev
+          NIKA_USERNAME: ${{ secrets.NIKA_USERNAME }}
+          NIKA_PASSWORD: ${{ secrets.NIKA_PASSWORD }}
+        run: node Nika-main/tests/capture-brochure.mjs
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nika-brochure-screenshots
+          path: brochure-capture/
+          if-no-files-found: warn
+          retention-days: 3
