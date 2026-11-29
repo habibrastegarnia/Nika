@@ -8,7 +8,10 @@ const ARCHIVE_TABLES = [
   'resolutions', 'events', 'documents', 'finance_settings',
   'manager_delegations', 'expense_request_sequences',
   'expense_requests', 'expense_request_versions',
-  'expense_request_files', 'expense_request_history', 'backup_runs'
+  'expense_request_files', 'expense_request_history', 'backup_runs',
+  // جداول افزوده‌شده در مهاجرت‌های بعدی که برای بازیابی کامل لازم‌اند.
+  'public_user_submissions', 'notice_comments', 'notice_reactions',
+  'event_occurrences', 'official_calendar_cache'
 ];
 
 function hex(buffer) {
