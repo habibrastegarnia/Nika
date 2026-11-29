@@ -1,0 +1,27 @@
+name: Test seven public messages (unit 101)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  post-test-messages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout isolated test script
+        uses: actions/checkout@v4
+        with:
+          ref: test/public-messages-101
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Post and verify seven clearly marked test messages
+        env:
+          NIKA_BASE_URL: https://nika-homepage.habib-rastegarnia.workers.dev
+          NIKA_USERNAME: ${{ secrets.NIKA_USERNAME }}
+          NIKA_PASSWORD: ${{ secrets.NIKA_PASSWORD }}
+        run: node Nika-main/tests/post-seven-public-messages.mjs
