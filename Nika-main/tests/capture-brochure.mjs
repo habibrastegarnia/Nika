@@ -2,7 +2,7 @@ import { chromium } from 'playwright';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-const baseURL = (process.env.NIKA_BASE_URL || 'https://nika.habib-rastegarnia.workers.dev').replace(/\/$/, '');
+const baseURL = (process.env.NIKA_BASE_URL || 'https://nika-homepage.habib-rastegarnia.workers.dev').replace(/\/$/, '');
 const username = process.env.NIKA_USERNAME;
 const password = process.env.NIKA_PASSWORD;
 if (!username || !password) throw new Error('NIKA_USERNAME و NIKA_PASSWORD باید در GitHub Actions Secrets تعریف شوند.');
