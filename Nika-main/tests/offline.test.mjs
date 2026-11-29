@@ -45,13 +45,13 @@ test('فهرست پشتیبان با تمام جدول‌های نهایی مه�
   const backup = await readFile(new URL('../src/backups.js', import.meta.url), 'utf8');
   const migrationDir = new URL('../migrations/', import.meta.url);
   const files = (await readdir(migrationDir)).filter(name => name.endsWith('.sql'));
-  const archiveMatch = backup.match(/const ARCHIVE_TABLES = \\[([\\s\\S]*?)\\];/);
+  const archiveMatch = backup.match(/const ARCHIVE_TABLES = \[([\s\S]*?)\];/);
   assert.ok(archiveMatch, 'فهرست ARCHIVE_TABLES باید وجود داشته باشد');
   const archived = new Set([...archiveMatch[1].matchAll(/'([a-z_]+)'/g)].map(match => match[1]));
   const schemaTables = new Set();
   for (const file of files) {
     const sql = await readFile(new URL(file, migrationDir), 'utf8');
-    for (const match of sql.matchAll(/CREATE\\s+TABLE(?:\\s+IF\\s+NOT\\s+EXISTS)?\\s+([a-z_][a-z0-9_]*)/gi)) {
+    for (const match of sql.matchAll(/CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?\s+([a-z_][a-z0-9_]*)/gi)) {
       schemaTables.add(match[1]);
     }
   }
