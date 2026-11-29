@@ -1,5 +1,6 @@
 name: Apply isolated staging D1 migrations
 
+# Re-run the isolated staging checks after Preview secret configuration.
 on:
   push:
     branches:
