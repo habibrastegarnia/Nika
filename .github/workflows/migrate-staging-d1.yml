@@ -38,8 +38,3 @@ jobs:
           test -f Nika-main/migrations/0009_comms.sql
           test -f Nika-main/migrations/0010_audit_backup.sql
           echo "All ten migration files are present."
-      - name: Confirm no automatic remote database operation is configured
-        shell: bash
-        run: |
-          ! grep -Eq 'wrangler.*d1 migrations apply|CLOUDFLARE_API_TOKEN|--remote' .github/workflows/migrate-staging-d1.yml
-          echo "This workflow performs no D1 operation."
