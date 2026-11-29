@@ -65,5 +65,5 @@ BEGIN SELECT RAISE(ABORT,'CHAIR_SUCCESSOR_NOT_ELIGIBLE'); END;
 WITH RECURSIVE floors(f) AS (SELECT 1 UNION ALL SELECT f+1 FROM floors WHERE f<8),
 slots(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM slots WHERE n<4)
 INSERT INTO units(code,floor,created_at)
-SELECT printf('%d%02d',f*100/100,n),f,strftime('%Y-%m-%dT%H:%M:%SZ','now')
+SELECT CAST(f*100+n AS TEXT),f,strftime('%Y-%m-%dT%H:%M:%SZ','now')
 FROM floors CROSS JOIN slots;
