@@ -45,6 +45,7 @@ function showSession(user) {
   $('v2ChargePanel').classList.toggle('v2-hide', !isChair);
   $('v2ExpensesPanel').classList.toggle('v2-hide', !canReviewPayments);
   $('v2ReportsPanel').classList.toggle('v2-hide', !canReviewPayments);
+  $('v2OpeningPanel').classList.toggle('v2-hide', !isChair);
   if(canReviewPayments)loadFinancialReport();
   if(canReviewPayments)loadExpenses();
   if (isChair) loadFinanceSettings();
@@ -62,7 +63,7 @@ function showLogin(message = '') {
   $('v2ReplacePanel').classList.add('v2-hide');
   $('v2BuildingPanel').classList.add('v2-hide');
   $('v2FinancePanel').classList.add('v2-hide');
-  $('v2ChargePanel').classList.add('v2-hide');$('v2ExpensesPanel').classList.add('v2-hide');$('v2ReportsPanel').classList.add('v2-hide');
+  $('v2ChargePanel').classList.add('v2-hide');$('v2ExpensesPanel').classList.add('v2-hide');$('v2ReportsPanel').classList.add('v2-hide');$('v2OpeningPanel').classList.add('v2-hide');
   form.classList.remove('v2-hide');
   errorBox.textContent = message;
 }
@@ -461,8 +462,9 @@ async function loadFinancialReport(){
    const name=document.createElement('strong');name.textContent=f.fundCode==='monthly'?'صندوق شارژ ماهانه':'صندوق شارژ مالکانه';
    const info=document.createElement('p');info.textContent='بدهی ثبت‌شده: '+formatToman(f.billed)+' | پرداخت تأییدشده: '+formatToman(f.paid)+' | تخصیص به بدهی: '+formatToman(f.allocated);
    const net=document.createElement('p');net.textContent='خالص مطالبات: '+formatToman(f.netBalance)+' | دارای خالص بدهی: '+f.debtorCount+' | دارای خالص بستانکاری: '+f.creditorCount;
-   const cash=document.createElement('p');cash.textContent='ورودی نقدی تأییدشده: '+formatToman(f.cashIn)+' | خروجی هزینه تأییدشده: '+formatToman(f.cashOut)+' | خالص گردش نقدی: '+formatToman(f.cashMovement);
-   card.append(name,info,net,cash);fundsBox.append(card);
+   const cash=document.createElement('p');cash.textContent='ورودی نقدی تأییدشده در بازه: '+formatToman(f.cashIn)+' | خروجی هزینه تأییدشده در بازه: '+formatToman(f.cashOut)+' | خالص گردش نقدی بازه: '+formatToman(f.cashMovement);
+   const balance=document.createElement('p');balance.textContent=f.cashBalance===null?'موجودی واقعی صندوق: برای این تاریخ موجودی افتتاحیه ثبت نشده است.':'موجودی واقعی تا '+data.to+': '+formatToman(f.cashBalance)+' (موجودی افتتاحیه '+formatToman(f.cashOpeningBalance)+' در تاریخ '+f.cashOpeningDate+')';
+   card.append(name,info,net,cash,balance);fundsBox.append(card);
   });
   const heading=document.createElement('h3');heading.textContent='ریز وضعیت مالی اشخاص به تفکیک واحد';accountsBox.append(heading);
   (data.accounts||[]).forEach(a=>{
@@ -478,3 +480,16 @@ async function loadFinancialReport(){
 }
 $('v2ReportLoad').addEventListener('click',loadFinancialReport);
 $('v2ReportFund').addEventListener('change',loadFinancialReport);
+$('v2OpeningSubmit').addEventListener('click',async()=>{
+ const status=$('v2OpeningStatus');
+ const fundCode=$('v2OpeningFund').value,amount=Number($('v2OpeningAmount').value),effectiveFrom=$('v2OpeningDate').value;
+ if(!Number.isSafeInteger(amount)||amount<0||!effectiveFrom){status.textContent='مبلغ و تاریخ معتبر را وارد کنید.';return;}
+ if(!confirm('موجودی افتتاحیه '+(fundCode==='monthly'?'صندوق شارژ ماهانه':'صندوق شارژ مالکانه')+' به مبلغ '+formatToman(amount)+' در تاریخ '+effectiveFrom+' ثبت شود؟ ثبت قابل ویرایش یا حذف نیست.'))return;
+ status.textContent='در حال ثبت…';
+ try{
+  await request('/api/v2/admin/fund-opening-balances',{method:'POST',body:{fundCode,amount,effectiveFrom}});
+  status.textContent='موجودی افتتاحیه ثبت شد.';
+  $('v2OpeningAmount').value='';
+  await loadFinancialReport();
+ }catch(e){status.textContent=e.message;}
+});
