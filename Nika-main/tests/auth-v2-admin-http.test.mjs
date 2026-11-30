@@ -322,12 +322,17 @@ test('v2 financial report aggregates verified payments and person liabilities wi
   }}),env,url('/api/v2/payments'));
   const id=(await pay.json()).payment.id;
   await handleAdminV2(request('/api/v2/admin/payments/'+id+'/verify',{method:'POST',cookie:chair,body:{}}),env,url('/api/v2/admin/payments/'+id+'/verify'));
+  const residentId=(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000002'").bind().first()).id;
+  const secondUnitId=(await DB_V2.prepare("SELECT id FROM units WHERE code='102'").bind().first()).id;
+  await DB_V2.prepare("INSERT INTO unit_memberships(unit_id,user_id,relation,valid_from,created_at) VALUES(?,?,'resident','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')")
+    .bind(secondUnitId,residentId).run();
   const report=await handleAdminV2(request('/api/v2/admin/reports/financial?from=2026-12-01&to=2026-12-31&fundCode=monthly',{cookie:chair}),env,new URL('https://preview.example/api/v2/admin/reports/financial?from=2026-12-01&to=2026-12-31&fundCode=monthly'));
   assert.equal(report.status,200);
   const data=await report.json(),fund=data.funds[0];
   assert.equal(fund.billed,1000);assert.equal(fund.paid,400);assert.equal(fund.allocated,400);
   assert.equal(fund.netBalance,600);assert.equal(fund.debtorCount,1);
   assert.ok(data.accounts.some(x=>x.unitCode==='101'&&x.relation==='resident'&&x.billed===1000&&x.paid===400));
+  assert.ok(!data.accounts.some(x=>x.unitCode==='102'&&x.paid>0),'payment must only be attributed to its recorded unit');
   await assert.rejects(()=>handleAdminV2(request('/api/v2/admin/reports/financial',{cookie:resident}),env,url('/api/v2/admin/reports/financial')),{status:403});
  }finally{DB_V2.raw.close();}
 });
