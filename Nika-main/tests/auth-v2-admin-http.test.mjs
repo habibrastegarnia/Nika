@@ -114,7 +114,8 @@ test('v2 admin bootstrap creates first chair atomically; bulk enrollment and rol
     assert.equal(replace.status, 201);
     assert.equal((await replace.json()).result.former_account_preserved, true);
     const formerMembership = await DB_V2.prepare(
-      "SELECT valid_to FROM unit_memberships WHERE user_id=? AND relation='resident'"
+      `SELECT m.valid_to FROM unit_memberships m JOIN units u ON u.id=m.unit_id
+       WHERE m.user_id=? AND m.relation='resident' AND u.code='102'`
     ).bind(formerResident.id).first();
     assert.ok(formerMembership.valid_to);
     const retainedResidentRole = await DB_V2.prepare(`SELECT 1 AS active FROM user_roles ur
