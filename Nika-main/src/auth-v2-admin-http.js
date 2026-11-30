@@ -266,5 +266,53 @@ export async function handleAdminV2(request, env, url) {
     return reply({ ok: true, fundCode: code, rates: rates.results || [] }, 201);
   }
 
+
+  if (url.pathname === '/api/v2/admin/charges/preview' && request.method === 'GET') {
+    if (!(user.roles || []).includes('chair')) throw err(403, 'CHAIR_REQUIRED', 'فقط رئیس فعلی هیئت‌مدیره مجاز است');
+    const fundCode=url.searchParams.get('fundCode')||'', period=url.searchParams.get('period')||'';
+    if (!['monthly','owner'].includes(fundCode) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) throw err(400,'INVALID_CHARGE_PERIOD','نوع شارژ یا ماه معتبر نیست');
+    const [year,month]=period.split('-').map(Number), start=period+'-01';
+    const end=period+'-'+String(new Date(Date.UTC(year,month,0)).getUTCDate()).padStart(2,'0');
+    const fund=await env.DB_V2.prepare('SELECT id,title,liable_relation FROM funds WHERE code=? AND is_active=1').bind(fundCode).first();
+    if(!fund) throw err(404,'FUND_NOT_FOUND','صندوق پیدا نشد');
+    const rate=await env.DB_V2.prepare('SELECT id,amount_per_unit,valid_from FROM fund_rates WHERE fund_id=? AND valid_from<=? AND (valid_to IS NULL OR valid_to>?) ORDER BY valid_from DESC LIMIT 1').bind(fund.id,start,start).first();
+    if(!rate) throw err(409,'FUND_RATE_NOT_FOUND','برای ماه انتخاب‌شده نرخ معتبری ثبت نشده است');
+    const eligible=await env.DB_V2.prepare('SELECT u.id AS unit_id,u.code,m.user_id FROM units u JOIN unit_memberships m ON m.unit_id=u.id AND m.relation=? AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>?) WHERE u.status=\'active\' ORDER BY u.code').bind(fund.liable_relation,start,end).all();
+    const existing=await env.DB_V2.prepare('SELECT unit_id FROM charges WHERE fund_id=? AND period=?').bind(fund.id,period).all();
+    const existingIds=new Set((existing.results||[]).map(x=>x.unit_id)), rows=eligible.results||[];
+    const active=await env.DB_V2.prepare('SELECT id,code FROM units WHERE status=\'active\' ORDER BY code').bind().all();
+    const eligibleIds=new Set(rows.map(x=>x.unit_id));
+    return reply({ok:true,fundCode,period,periodStart:start,periodEnd:end,liableRelation:fund.liable_relation,
+      rate:{id:rate.id,amountPerUnit:rate.amount_per_unit,validFrom:rate.valid_from},
+      activeUnitCount:(active.results||[]).length,eligibleUnitCount:rows.length,
+      missingMembershipUnits:(active.results||[]).filter(x=>!eligibleIds.has(x.id)).map(x=>x.code),
+      alreadyIssuedCount:rows.filter(x=>existingIds.has(x.unit_id)).length,
+      toIssueCount:rows.filter(x=>!existingIds.has(x.unit_id)).length,
+      totalAmount:rows.filter(x=>!existingIds.has(x.unit_id)).length*rate.amount_per_unit});
+  }
+  if (url.pathname === '/api/v2/admin/charges/issue' && request.method === 'POST') {
+    if (!(user.roles || []).includes('chair')) throw err(403, 'CHAIR_REQUIRED', 'فقط رئیس فعلی هیئت‌مدیره مجاز است');
+    const body=await readJson(request,4096), fundCode=body.fundCode, period=typeof body.period==='string'?body.period:'';
+    if(!['monthly','owner'].includes(fundCode)||!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) throw err(400,'INVALID_CHARGE_PERIOD','نوع شارژ یا ماه معتبر نیست');
+    const [year,month]=period.split('-').map(Number), start=period+'-01';
+    const end=period+'-'+String(new Date(Date.UTC(year,month,0)).getUTCDate()).padStart(2,'0');
+    const fund=await env.DB_V2.prepare('SELECT id,liable_relation FROM funds WHERE code=? AND is_active=1').bind(fundCode).first();
+    if(!fund) throw err(404,'FUND_NOT_FOUND','صندوق پیدا نشد');
+    const rate=await env.DB_V2.prepare('SELECT id,amount_per_unit FROM fund_rates WHERE fund_id=? AND valid_from<=? AND (valid_to IS NULL OR valid_to>?) ORDER BY valid_from DESC LIMIT 1').bind(fund.id,start,start).first();
+    if(!rate) throw err(409,'FUND_RATE_NOT_FOUND','برای ماه انتخاب‌شده نرخ معتبری ثبت نشده است');
+    const eligible=await env.DB_V2.prepare('SELECT u.id AS unit_id,u.code,m.user_id FROM units u JOIN unit_memberships m ON m.unit_id=u.id AND m.relation=? AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>?) WHERE u.status=\'active\' ORDER BY u.code').bind(fund.liable_relation,start,end).all();
+    const existing=await env.DB_V2.prepare('SELECT unit_id FROM charges WHERE fund_id=? AND period=?').bind(fund.id,period).all();
+    const ids=new Set((existing.results||[]).map(x=>x.unit_id)), toIssue=(eligible.results||[]).filter(x=>!ids.has(x.unit_id));
+    if(!toIssue.length) return reply({ok:true,created:0,skippedAlreadyIssued:ids.size,period,fundCode,totalAmount:0});
+    const now=new Date().toISOString().replace(/\.\d{3}Z$/,'Z'), statements=[];
+    for(const item of toIssue){
+      statements.push(env.DB_V2.prepare('INSERT INTO charges(fund_id,unit_id,period,rate_id,base_amount,issued_by,issued_at) VALUES(?,?,?,?,?,?,?)').bind(fund.id,item.unit_id,period,rate.id,rate.amount_per_unit,user.id,now));
+      statements.push(env.DB_V2.prepare('INSERT INTO charge_liabilities(charge_id,user_id,amount,period_start,period_end,created_at) SELECT c.id,?,?,?,?,? FROM charges c WHERE c.fund_id=? AND c.unit_id=? AND c.period=? AND NOT EXISTS(SELECT 1 FROM charge_liabilities l WHERE l.charge_id=c.id)').bind(item.user_id,rate.amount_per_unit,start,end,now,fund.id,item.unit_id,period));
+      statements.push(env.DB_V2.prepare('INSERT INTO ledger_entries(fund_id,subject_type,subject_id,entry_type,amount,ref_type,ref_id,memo,created_by,created_at) SELECT c.fund_id,\'user\',l.user_id,\'debit\',l.amount,\'charge_liability\',l.id,?,?,? FROM charge_liabilities l JOIN charges c ON c.id=l.charge_id WHERE c.fund_id=? AND c.unit_id=? AND c.period=? AND NOT EXISTS(SELECT 1 FROM ledger_entries e WHERE e.ref_type=\'charge_liability\' AND e.ref_id=l.id)').bind((fundCode==='monthly'?'شارژ ماهانه ':'شارژ مالکانه ')+period+' واحد '+item.code,user.id,now,fund.id,item.unit_id,period));
+    }
+    await env.DB_V2.batch(statements);
+    return reply({ok:true,created:toIssue.length,skippedAlreadyIssued:ids.size,period,fundCode,totalAmount:toIssue.length*rate.amount_per_unit},201);
+  }
+
   throw err(404, 'NOT_FOUND', 'مسیر پیدا نشد');
 }
