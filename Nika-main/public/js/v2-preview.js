@@ -44,6 +44,8 @@ function showSession(user) {
   $('v2FinancePanel').classList.toggle('v2-hide', !isChair);
   $('v2ChargePanel').classList.toggle('v2-hide', !isChair);
   $('v2ExpensesPanel').classList.toggle('v2-hide', !canReviewPayments);
+  $('v2ReportsPanel').classList.toggle('v2-hide', !canReviewPayments);
+  if(canReviewPayments)loadFinancialReport();
   if(canReviewPayments)loadExpenses();
   if (isChair) loadFinanceSettings();
   if (isChair) loadBuildingProfile();
@@ -60,7 +62,7 @@ function showLogin(message = '') {
   $('v2ReplacePanel').classList.add('v2-hide');
   $('v2BuildingPanel').classList.add('v2-hide');
   $('v2FinancePanel').classList.add('v2-hide');
-  $('v2ChargePanel').classList.add('v2-hide');$('v2ExpensesPanel').classList.add('v2-hide');
+  $('v2ChargePanel').classList.add('v2-hide');$('v2ExpensesPanel').classList.add('v2-hide');$('v2ReportsPanel').classList.add('v2-hide');
   form.classList.remove('v2-hide');
   errorBox.textContent = message;
 }
@@ -398,3 +400,34 @@ $('v2PaymentRefresh').addEventListener('click',loadPendingPayments);
 
 $('v2ExpenseSubmit').addEventListener('click',async()=>{const b=$('v2ExpenseSubmit'),o=$('v2ExpenseStatus'),amount=Number($('v2ExpenseAmount').value),title=$('v2ExpenseTitle').value.trim();if(!title||!Number.isSafeInteger(amount)||amount<=0){o.textContent='شرح و مبلغ معتبر وارد کنید.';return;}b.disabled=true;try{const d=await request('/api/v2/admin/expenses',{method:'POST',body:{fundCode:$('v2ExpenseFund').value,title,amount,splitMethod:$('v2ExpenseSplit').value}});o.textContent='هزینه شماره '+d.expense.id+' ثبت شد و در انتظار تأیید رئیس است.';$('v2ExpenseTitle').value='';$('v2ExpenseAmount').value='';await loadExpenses();}catch(e){o.textContent=e.message;}finally{b.disabled=false;}});
 async function loadExpenses(){const o=$('v2ExpenseList');o.textContent='در حال دریافت هزینه‌ها…';try{const d=await request('/api/v2/admin/expenses');o.replaceChildren();if(!d.expenses.length){o.textContent='هزینه‌ای ثبت نشده است.';return;}d.expenses.forEach(x=>{const row=document.createElement('div'),label=document.createElement('span');label.textContent='#'+x.id+' '+x.title+' — '+formatToman(x.total_amount)+' — '+x.status;row.append(label);if(x.status==='pending_approval'&&(activeUser?.roles||[]).includes('chair')){const b=document.createElement('button');b.type='button';b.className='v2-btn';b.textContent='تأیید';b.addEventListener('click',async()=>{if(!confirm('هزینه «'+x.title+'» تأیید شود؟'))return;try{await request('/api/v2/admin/expenses/'+x.id+'/approve',{method:'POST',body:{}});await loadExpenses();}catch(e){label.textContent+=' — '+e.message;}});row.append(b);}o.append(row);});}catch(e){o.textContent=e.message;}}
+
+async function loadFinancialReport(){
+ const status=$('v2ReportStatus'),fundsBox=$('v2ReportFunds'),accountsBox=$('v2ReportAccounts');
+ status.textContent='در حال تهیه گزارش…';fundsBox.replaceChildren();accountsBox.replaceChildren();
+ const params=new URLSearchParams({fundCode:$('v2ReportFund').value});
+ if($('v2ReportFrom').value)params.set('from',$('v2ReportFrom').value);
+ if($('v2ReportTo').value)params.set('to',$('v2ReportTo').value);
+ try{
+  const data=await request('/api/v2/admin/reports/financial?'+params.toString());
+  const title=document.createElement('h3');title.textContent='خلاصه صندوق‌ها';fundsBox.append(title);
+  (data.funds||[]).forEach(f=>{
+   const card=document.createElement('div');card.style.cssText='border:1px solid #e4e7ec;border-radius:10px;padding:12px;margin:8px 0;background:#fff';
+   const name=document.createElement('strong');name.textContent=f.fundCode==='monthly'?'صندوق شارژ ماهانه':'صندوق شارژ مالکانه';
+   const info=document.createElement('p');info.textContent='بدهی ثبت‌شده: '+formatToman(f.billed)+' | پرداخت تأییدشده: '+formatToman(f.paid)+' | تخصیص به بدهی: '+formatToman(f.allocated);
+   const net=document.createElement('p');net.textContent='مانده بدهی پس از پرداخت: '+formatToman(f.netBalance)+' | بدهکاران: '+f.debtorCount+' | بستانکاران: '+f.creditorCount;
+   card.append(name,info,net);fundsBox.append(card);
+  });
+  const heading=document.createElement('h3');heading.textContent='ریز وضعیت مالی اشخاص به تفکیک واحد';accountsBox.append(heading);
+  (data.accounts||[]).forEach(a=>{
+   const row=document.createElement('div');row.style.cssText='border-bottom:1px solid #eaecf0;padding:9px 2px';
+   const relation=a.relation==='owner'?'مالک':'ساکن',fund=a.fundCode==='monthly'?'ماهانه':'مالکانه';
+   const state=a.balance>0?'بدهکار '+formatToman(a.balance):a.balance<0?'بستانکار '+formatToman(-a.balance):'تسویه';
+   row.textContent='واحد '+a.unitCode+' | '+relation+' '+a.fullName+' | '+fund+' | بدهی: '+formatToman(a.billed)+' | پرداخت: '+formatToman(a.paid)+' | '+state;
+   accountsBox.append(row);
+  });
+  if(!(data.accounts||[]).length){const empty=document.createElement('p');empty.textContent='در بازه انتخاب‌شده سابقه مالی ثبت نشده است.';accountsBox.append(empty);}
+  status.textContent='گزارش به‌روزرسانی شد. بازه: '+data.from+' تا '+data.to;
+ }catch(e){status.textContent=e.message;}
+}
+$('v2ReportLoad').addEventListener('click',loadFinancialReport);
+$('v2ReportFund').addEventListener('change',loadFinancialReport);
