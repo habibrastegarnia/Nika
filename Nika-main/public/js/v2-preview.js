@@ -204,16 +204,16 @@ $('v2TransferSubmit').addEventListener('click', async () => {
 $('v2ReplaceSubmit').addEventListener('click', async () => {
   const button = $('v2ReplaceSubmit'), output = $('v2ReplaceStatus');
   const unitCode = normalizeDigits($('v2ReplaceUnit').value.trim());
-  const mobile = normalizeDigits($('v2ReplaceMobile').value.trim()).replace(/[\\s-]/g, '');
+  const mobile = normalizeDigits($('v2ReplaceMobile').value.trim()).replace(/[\s-]/g, '');
   const fullName = $('v2ReplaceName').value.trim();
   const dateValue = $('v2ReplaceEffectiveAt').value;
-  if (!/^([1-8])0[1-4]$/.test(unitCode) || fullName.length < 2 || !/^\\d{8,15}$/.test(mobile) || !dateValue) {
+  if (!/^([1-8])0[1-4]$/.test(unitCode) || fullName.length < 2 || !/^\d{8,15}$/.test(mobile) || !dateValue) {
     output.textContent = 'شماره واحد، نام، موبایل و تاریخ اجرا را درست وارد کنید.'; return;
   }
   if (!confirm('عضویت فعلی پایان می‌یابد؛ حساب و سوابق مالی فرد قبلی حفظ خواهد شد. جایگزینی انجام شود؟')) return;
   button.disabled = true; output.textContent = 'در حال ثبت جایگزینی…';
   try {
-    const effectiveAt = new Date(dateValue).toISOString().replace(/\\.\\d{3}Z$/, 'Z');
+    const effectiveAt = new Date(dateValue).toISOString().replace(/\.\d{3}Z$/, 'Z');
     const data = await request('/api/v2/admin/members/replace', { method: 'POST', body: {
       unitCode, relation: $('v2ReplaceRelation').value, fullName, mobile, effectiveAt
     }});
