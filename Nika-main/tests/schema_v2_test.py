@@ -325,5 +325,42 @@ class SchemaV2Tests(unittest.TestCase):
         )
 
 
+    def test_miscellaneous_cash_transactions_require_review_and_preserve_audit_fields(self):
+        fund_id = self.db.execute(
+            "SELECT id FROM funds WHERE code='monthly'"
+        ).fetchone()[0]
+        self.db.execute("""INSERT INTO fund_cash_transactions
+          (fund_id,direction,title,amount,method,occurred_at,status,recorded_by,created_at)
+          VALUES (?,'income','کمک آزمایشی',5000,'transfer','2026-01-10T10:00:00Z',
+                  'recorded',3,'2026-01-10T10:00:00Z')""", (fund_id,))
+        transaction_id = self.db.execute(
+            "SELECT id FROM fund_cash_transactions"
+        ).fetchone()[0]
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "UPDATE fund_cash_transactions SET amount=6000 WHERE id=?",
+                (transaction_id,)
+            )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "DELETE FROM fund_cash_transactions WHERE id=?",
+                (transaction_id,)
+            )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("""UPDATE fund_cash_transactions
+              SET status='verified',reviewed_by=3,reviewed_at='2026-01-11T00:00:00Z'
+              WHERE id=?""", (transaction_id,))
+        self.db.execute("""UPDATE fund_cash_transactions
+          SET status='verified',reviewed_by=1,reviewed_at='2026-01-11T00:00:00Z'
+          WHERE id=?""", (transaction_id,))
+        self.assertEqual(
+            self.db.execute(
+                "SELECT status,amount,recorded_by,reviewed_by FROM fund_cash_transactions WHERE id=?",
+                (transaction_id,)
+            ).fetchone(),
+            ("verified", 5000, 3, 1)
+        )
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
