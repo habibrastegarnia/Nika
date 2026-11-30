@@ -210,12 +210,23 @@ test('provisionUnitMemberV2 creates an owner with unit username, mobile password
 
 test('provisionUnitMemberV2 refuses a second current member for the same relation', async () => {
   const { provisionUnitMemberV2 } = await import('../src/auth-v2.js');
-  const db = { prepare(sql) { return { bind() { return { async first() {
-    if (sql.includes('FROM units')) return { id: 4 };
-    if (sql.includes('FROM roles')) return { id: 5 };
-    if (sql.includes('FROM unit_memberships')) return { id: 88 };
-    return null;
-  } }; } }, async batch() { throw new Error('must not batch'); } };
+  const db = {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            async first() {
+              if (sql.includes('FROM units')) return { id: 4 };
+              if (sql.includes('FROM roles')) return { id: 5 };
+              if (sql.includes('FROM unit_memberships')) return { id: 88 };
+              return null;
+            }
+          };
+        }
+      };
+    },
+    async batch() { throw new Error('must not batch'); }
+  };
   await assert.rejects(() => provisionUnitMemberV2(db, {
     unitCode: '101', relation: 'resident', fullName: 'ساکن آزمایشی', mobile: '09123456789'
   }), { message: 'CURRENT_UNIT_MEMBER_EXISTS' });
