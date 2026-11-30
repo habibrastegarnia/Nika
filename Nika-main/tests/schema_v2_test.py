@@ -188,5 +188,37 @@ class SchemaV2Tests(unittest.TestCase):
               VALUES ('bootstrap',1,?,'pending',1,?)""", (grant_id, created_at))
 
 
+    def test_expired_bootstrap_grant_cannot_start_transfer(self):
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        created_at = (now - timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        expires_at = (now - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.db.execute("""INSERT INTO bootstrap_grants
+          (token_hash,created_at,expires_at) VALUES(?,?,?)""",
+          ("b" * 64, created_at, expires_at))
+        grant_id = self.db.execute(
+            "SELECT id FROM bootstrap_grants WHERE token_hash=?", ("b" * 64,)
+        ).fetchone()[0]
+        requested_at = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("""INSERT INTO chair_transfers
+              (kind,to_user_id,bootstrap_grant_id,status,requested_by,requested_at)
+              VALUES ('bootstrap',1,?,'pending',1,?)""", (grant_id, requested_at))
+
+    def test_non_member_cannot_become_first_chair(self):
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        created_at = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+        expires_at = (now + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.db.execute("""INSERT INTO bootstrap_grants
+          (token_hash,created_at,expires_at) VALUES(?,?,?)""",
+          ("c" * 64, created_at, expires_at))
+        grant_id = self.db.execute(
+            "SELECT id FROM bootstrap_grants WHERE token_hash=?", ("c" * 64,)
+        ).fetchone()[0]
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("""INSERT INTO chair_transfers
+              (kind,to_user_id,bootstrap_grant_id,status,requested_by,requested_at)
+              VALUES ('bootstrap',3,?,'pending',3,?)""", (grant_id, created_at))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
