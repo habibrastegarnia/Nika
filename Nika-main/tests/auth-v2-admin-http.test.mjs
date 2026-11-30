@@ -790,6 +790,8 @@ test('v2 management role revocation is chair-only and preserves the unit members
       body: { userId: member.id, roleCode: 'finance_manager' }
     }), env, url(rolesPath));
     assert.equal(assigned.status, 201);
+    // The schema requires revocation to occur strictly after the grant timestamp.
+    await new Promise(resolve => setTimeout(resolve, 1100));
 
     const managerLogin = await handleAuthV2(request(loginPath, { method: 'POST',
       body: { username: '102', password: '09120000012' }
