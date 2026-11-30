@@ -620,7 +620,11 @@ test('v2 resident requests, private messages, moderated noticeboard, rules and r
   }}),env,url(replacePath));
   const preserved=await DB_V2.prepare("SELECT id FROM messages WHERE sender_id=? AND recipient_id=? AND body='پیام مدیریت به ساکن'").bind(chairId,residentId).first();
   assert.ok(preserved,'former resident message must remain attached to the former account');
+  const formerRequest=await DB_V2.prepare('SELECT user_id FROM requests WHERE id=?').bind(reqId).first();
+  assert.equal(formerRequest.user_id,residentId,'former resident request must remain attached to the former account');
   const incomingUser=(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000008'").first()).id;
+  const incomingRequests=await handleAdminV2(request('/api/v2/requests',{cookie:await sign('09120000008')}),env,url('/api/v2/requests'));
+  assert.equal((await incomingRequests.json()).requests.length,0,'new resident must not inherit former resident requests');
   const newInbox=await handleAdminV2(request('/api/v2/messages?box=inbox',{cookie:await sign('09120000008')}),env,new URL('https://preview.example/api/v2/messages?box=inbox'));
   assert.equal((await newInbox.json()).messages.length,0);
   await assert.rejects(()=>handleAdminV2(request('/api/v2/messages',{method:'POST',cookie:chair,
