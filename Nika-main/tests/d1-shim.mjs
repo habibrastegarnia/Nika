@@ -12,10 +12,10 @@ class Stmt {
   async all() { return { results: this.db.prepare(this.sql).all(...this.args).map(r => ({ ...r })) }; }
   async run() { const r = this.db.prepare(this.sql).run(...this.args); return { meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } }; }
 }
-export function createDB() {
+export function createDB({ migrationsDir = 'migrations' } = {}) {
   const raw = new DatabaseSync(':memory:');
   raw.exec('PRAGMA foreign_keys=ON');
-  const dir = path.join(here, '..', 'migrations');
+  const dir = path.join(here, '..', migrationsDir);
   for (const f of readdirSync(dir).filter(f => f.endsWith('.sql')).sort()) raw.exec(readFileSync(path.join(dir, f), 'utf8'));
   return {
     raw,
