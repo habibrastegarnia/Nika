@@ -14,6 +14,9 @@ on:
       - 'Nika-main/tests/auth-v2-d1.integration.test.mjs'
       - 'Nika-main/tests/auth-v2-http.test.mjs'
       - 'Nika-main/tests/auth-v2-admin-http.test.mjs'
+      - 'Nika-main/tests/v2-preview-ui.test.mjs'
+      - 'Nika-main/public/v2-preview.html'
+      - 'Nika-main/public/js/v2-preview.js'
       - 'Nika-main/migrations-v2/**'
       - 'Nika-main/tests/d1-shim.mjs'
       - 'Nika-main/package.json'
@@ -44,4 +47,4 @@ jobs:
           node-version: 22
       - name: Run isolated v2 authentication tests
         working-directory: Nika-main
-        run: node --no-warnings --experimental-sqlite --test tests/auth-v2.test.mjs tests/auth-v2-d1.integration.test.mjs tests/auth-v2-http.test.mjs tests/auth-v2-admin-http.test.mjs
+        run: node --no-warnings --experimental-sqlite --test tests/auth-v2.test.mjs tests/auth-v2-d1.integration.test.mjs tests/auth-v2-http.test.mjs tests/auth-v2-admin-http.test.mjs tests/v2-preview-ui.test.mjs
