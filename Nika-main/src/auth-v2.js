@@ -217,7 +217,7 @@ export async function provisionUnitMemberV2(db, {
       .bind(publicId, unitCode, fullName.trim(), mobile, passwordHash, salt, now, now),
     db.prepare(`INSERT INTO user_roles(user_id,role_id,granted_by,granted_at)
       SELECT id,?,?,? FROM users WHERE public_id=?`)
-      .bind(role.id, createdBy, now, publicId),
+      .bind(role.id, createdBy, validFrom, publicId),
     db.prepare(`INSERT INTO unit_memberships(unit_id,user_id,relation,valid_from,created_by,created_at)
       SELECT ?,id,?,?,?,? FROM users WHERE public_id=?`)
       .bind(unit.id, relation, validFrom, createdBy, now, publicId)
@@ -407,7 +407,7 @@ export async function replaceUnitMemberV2(db, {
       .bind(publicId, unitCode, fullName.trim(), mobile, passwordHash, salt, now, now),
     db.prepare(`INSERT INTO user_roles(user_id,role_id,granted_by,granted_at)
       SELECT id,?,?,? FROM users WHERE public_id=?`)
-      .bind(role.id, actorUserId, now, publicId),
+      .bind(role.id, actorUserId, effectiveAt, publicId),
     db.prepare(`INSERT INTO unit_memberships(unit_id,user_id,relation,valid_from,created_by,created_at)
       SELECT ?,id,?,?,?,? FROM users WHERE public_id=?`)
       .bind(unit.id, relation, effectiveAt, actorUserId, now, publicId)
