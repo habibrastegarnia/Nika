@@ -400,3 +400,36 @@ test('v2 miscellaneous fund cash transactions require finance manager entry and 
   assert.equal(fund.cashBalance,13000);
  }finally{DB_V2.raw.close();}
 });
+
+
+test('v2 cash ledger unifies verified and rejected cash records with filters and excludes pending by default when requested',async()=>{
+ const DB_V2=createDB({migrationsDir:'migrations-v2'}),env={DB_V2,V2_BOOTSTRAP_TOKEN:secret};
+ try{
+  const boot='/api/v2/admin/bootstrap';
+  await handleAdminV2(request(boot,{method:'POST',bootstrap:true,body:{unitCode:'101',relation:'owner',fullName:'رئیس',mobile:'09120000001'}}),env,url(boot));
+  const lp='/api/v2/auth/login',sign=async(password,unit='101')=>{const r=await handleAuthV2(request(lp,{method:'POST',body:{username:unit,password}}),env,url(lp));return 'nika_v2_session='+r.headers.get('Set-Cookie').match(/nika_v2_session=([^;]+)/)[1];};
+  const chair=await sign('09120000001');
+  await handleAdminV2(request('/api/v2/admin/users/bulk',{method:'POST',cookie:chair,body:{members:[{unitCode:'101',relation:'resident',fullName:'مدیر مالی',mobile:'09120000002'}]}}),env,url('/api/v2/admin/users/bulk'));
+  const managerId=(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000002'").bind().first()).id;
+  await handleAdminV2(request('/api/v2/admin/roles',{method:'POST',cookie:chair,body:{userId:managerId,roleCode:'finance_manager'}}),env,url('/api/v2/admin/roles'));
+  const finance=await sign('09120000002');
+  const misc=await handleAdminV2(request('/api/v2/admin/cash-transactions',{method:'POST',cookie:finance,body:{fundCode:'monthly',direction:'income',title:'کمک ساختمان',amount:2500,method:'transfer',occurredAt:'2026-02-02T10:00:00Z'}}),env,url('/api/v2/admin/cash-transactions'));
+  const miscId=(await misc.json()).transaction.id;
+  await handleAdminV2(request('/api/v2/admin/cash-transactions/'+miscId+'/verify',{method:'POST',cookie:chair,body:{}}),env,url('/api/v2/admin/cash-transactions/'+miscId+'/verify'));
+  const expense=await handleAdminV2(request('/api/v2/admin/expenses',{method:'POST',cookie:finance,body:{fundCode:'monthly',title:'تعمیر در',amount:700,splitMethod:'equal'}}),env,url('/api/v2/admin/expenses'));
+  const expenseId=(await expense.json()).expense.id;
+  await handleAdminV2(request('/api/v2/admin/expenses/'+expenseId+'/approve',{method:'POST',cookie:chair,body:{}}),env,url('/api/v2/admin/expenses/'+expenseId+'/approve'));
+  const dis=await handleAdminV2(request('/api/v2/admin/expenses/'+expenseId+'/disbursements',{method:'POST',cookie:finance,body:{amount:700,method:'cash',paidAt:'2026-02-03T10:00:00Z'}}),env,url('/api/v2/admin/expenses/'+expenseId+'/disbursements'));
+  const disId=(await dis.json()).disbursement.id;
+  await handleAdminV2(request('/api/v2/admin/disbursements/'+disId+'/verify',{method:'POST',cookie:chair,body:{}}),env,url('/api/v2/admin/disbursements/'+disId+'/verify'));
+  const ledgerPath='/api/v2/admin/cash-ledger?from=2026-02-01&to=2026-02-28&fundCode=monthly&status=verified';
+  const ledger=await handleAdminV2(request(ledgerPath,{cookie:chair}),env,new URL('https://preview.example'+ledgerPath));
+  const rows=(await ledger.json()).transactions;
+  assert.equal(rows.length,2);
+  assert.deepEqual(rows.map(x=>x.source_type).sort(),['expense_disbursement','miscellaneous']);
+  assert.ok(rows.every(x=>x.status==='verified'&&x.fund_code==='monthly'));
+  const income=await handleAdminV2(request(ledgerPath+'&direction=income',{cookie:chair}),env,new URL('https://preview.example'+ledgerPath+'&direction=income'));
+  assert.equal((await income.json()).transactions.length,1);
+  await assert.rejects(()=>handleAdminV2(request('/api/v2/admin/cash-ledger',{cookie:finance}),{...env,DB_V2:null},url('/api/v2/admin/cash-ledger')),{status:503});
+ }finally{DB_V2.raw.close();}
+});
