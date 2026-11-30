@@ -715,6 +715,71 @@ export async function handleAdminV2(request, env, url) {
     return reply({ok:true,unitCode,relation,accounts});
   }
 
+
+  if (request.method === 'GET' && url.pathname === '/api/v2/admin/financial-audit') {
+    if (!(user.roles || []).some(x => ['chair','finance_manager'].includes(x))) {
+      throw err(403,'FINANCE_ROLE_REQUIRED','دسترسی مالی لازم است');
+    }
+    const checks = [
+      {code:'charge_liability_overrun',title:'جمع بدهی‌های شارژ از مبلغ شارژ بیشتر است',sql:`
+        SELECT c.id AS reference,c.base_amount AS expected,SUM(l.amount) AS actual
+        FROM charges c JOIN charge_liabilities l ON l.charge_id=c.id
+        GROUP BY c.id HAVING SUM(l.amount)>c.base_amount`},
+      {code:'approved_expense_share_mismatch',title:'جمع سهم واحدها با مبلغ هزینه مصوب برابر نیست',sql:`
+        SELECT e.id AS reference,e.total_amount AS expected,COALESCE(SUM(s.amount),0) AS actual
+        FROM expenses e LEFT JOIN expense_shares s ON s.expense_id=e.id
+        WHERE e.status='approved' GROUP BY e.id
+        HAVING COALESCE(SUM(s.amount),0)<>e.total_amount`},
+      {code:'expense_disbursement_overrun',title:'مجموع پرداخت واقعی یک هزینه از مبلغ مصوب بیشتر است',sql:`
+        SELECT e.id AS reference,e.total_amount AS expected,
+          SUM(CASE WHEN d.status<>'rejected' THEN d.amount ELSE 0 END) AS actual
+        FROM expenses e JOIN expense_disbursements d ON d.expense_id=e.id
+        GROUP BY e.id HAVING SUM(CASE WHEN d.status<>'rejected' THEN d.amount ELSE 0 END)>e.total_amount`},
+      {code:'payment_allocation_overrun',title:'مجموع تخصیص‌های یک پرداخت از مبلغ پرداخت بیشتر است',sql:`
+        SELECT p.id AS reference,p.amount AS expected,SUM(x.amount) AS actual
+        FROM payments p JOIN (
+          SELECT payment_id,amount FROM payment_allocations
+          UNION ALL SELECT payment_id,amount FROM expense_payment_allocations
+        ) x ON x.payment_id=p.id
+        GROUP BY p.id HAVING SUM(x.amount)>p.amount`},
+      {code:'charge_liability_allocation_overrun',title:'تخصیص پرداخت به بدهی شارژ از مبلغ بدهی بیشتر است',sql:`
+        SELECT l.id AS reference,l.amount AS expected,SUM(a.amount) AS actual
+        FROM charge_liabilities l JOIN payment_allocations a ON a.liability_id=l.id
+        GROUP BY l.id HAVING SUM(a.amount)>l.amount`},
+      {code:'expense_liability_allocation_overrun',title:'تخصیص پرداخت به سهم هزینه از مبلغ بدهی بیشتر است',sql:`
+        SELECT l.id AS reference,l.amount AS expected,SUM(a.amount) AS actual
+        FROM expense_liabilities l JOIN expense_payment_allocations a ON a.expense_liability_id=l.id
+        GROUP BY l.id HAVING SUM(a.amount)>l.amount`},
+      {code:'allocation_unit_mismatch',title:'تخصیص پرداخت به بدهی واحد دیگری متصل شده است',sql:`
+        SELECT p.id AS reference,p.unit_id AS expected,c.unit_id AS actual
+        FROM payment_allocations a JOIN payments p ON p.id=a.payment_id
+        JOIN charge_liabilities l ON l.id=a.liability_id JOIN charges c ON c.id=l.charge_id
+        WHERE p.unit_id IS NOT NULL AND p.unit_id<>c.unit_id
+        UNION ALL
+        SELECT p.id,p.unit_id,s.unit_id
+        FROM expense_payment_allocations a JOIN payments p ON p.id=a.payment_id
+        JOIN expense_liabilities l ON l.id=a.expense_liability_id
+        JOIN expense_shares s ON s.id=l.expense_share_id
+        WHERE p.unit_id IS NOT NULL AND p.unit_id<>s.unit_id`},
+      {code:'allocation_on_unverified_payment',title:'برای پرداخت تأییدنشده تخصیص ثبت شده است',sql:`
+        SELECT DISTINCT p.id AS reference,p.status AS expected,'allocated' AS actual
+        FROM payments p WHERE p.status<>'verified' AND (
+          EXISTS(SELECT 1 FROM payment_allocations a WHERE a.payment_id=p.id) OR
+          EXISTS(SELECT 1 FROM expense_payment_allocations a WHERE a.payment_id=p.id))`},
+      {code:'payment_without_unit',title:'پرداخت ثبت‌شده به واحد مشخصی متصل نیست',sql:`
+        SELECT p.id AS reference,'unit_id' AS expected,'NULL' AS actual
+        FROM payments p WHERE p.unit_id IS NULL`}
+    ];
+    const findings=await Promise.all(checks.map(async check=>{
+      const countRow=await env.DB_V2.prepare(`SELECT COUNT(*) AS n FROM (${check.sql})`).first();
+      const sampleRows=await env.DB_V2.prepare(check.sql+` ORDER BY reference DESC LIMIT 5`).all();
+      const count=Number(countRow?.n||0);
+      return {code:check.code,title:check.title,count,samples:sampleRows.results||[],ok:count===0};
+    }));
+    return reply({ok:true,checkedAt:new Date().toISOString(),passed:findings.every(x=>x.ok),
+      issueCount:findings.reduce((n,x)=>n+x.count,0),checks:findings});
+  }
+
   if (request.method === 'GET' && url.pathname === '/api/v2/admin/reports/financial') {
     if (!(user.roles || []).some(x => ['chair', 'finance_manager'].includes(x))) {
       throw err(403, 'FINANCE_ROLE_REQUIRED', 'دسترسی مالی لازم است');
@@ -753,9 +818,9 @@ export async function handleAdminV2(request, env, url) {
       FROM payments p
       JOIN funds f ON f.id=p.fund_id
       JOIN users usr ON usr.id=p.payer_user_id
-      JOIN unit_memberships m ON m.user_id=p.payer_user_id
+      JOIN unit_memberships m ON m.user_id=p.payer_user_id AND m.unit_id=p.unit_id
         AND m.valid_from<=p.paid_at AND (m.valid_to IS NULL OR m.valid_to>=p.paid_at)
-      JOIN units u ON u.id=m.unit_id
+      JOIN units u ON u.id=p.unit_id
       LEFT JOIN (
         SELECT payment_id,SUM(amount) AS allocated FROM (
           SELECT payment_id,amount FROM payment_allocations
