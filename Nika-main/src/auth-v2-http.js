@@ -1,7 +1,7 @@
 // Isolated v2 authentication HTTP endpoints. These routes use only DB_V2;
 // they never fall back to the legacy DB binding.
-import { authenticateV2, loginV2, changeMyPasswordV2, logoutV2 } from './auth-v2.js';
-import { err, readJson, reply } from './lib.js';
+import { authenticateV2, loginV2, changeMyPasswordV2, logoutV2, updateMyProfileV2 } from './auth-v2.js';
+import { err, normDigits, normPhone, readJson, reply } from './lib.js';
 
 const COOKIE = 'nika_v2_session';
 const SESSION_TTL = 30 * 24 * 60 * 60;
@@ -37,7 +37,7 @@ export async function handleAuthV2(request, env, url) {
   const mutating = !['GET', 'HEAD'].includes(request.method);
   if (mutating) {
     const origin = request.headers.get('Origin');
-    if ((origin && origin !== url.origin) || request.headers.get('X-Nika-Client') !== '1') {
+    if (origin !== url.origin || request.headers.get('X-Nika-Client') !== '1') {
       throw err(403, 'BAD_ORIGIN', 'درخواست نامعتبر است');
     }
   }
@@ -75,6 +75,25 @@ export async function handleAuthV2(request, env, url) {
       currentSessionId: user.session_id
     });
     return reply({ ok: true, message: 'رمز عبور تغییر کرد' });
+  }
+
+  if (request.method === 'PATCH' && url.pathname === '/api/v2/auth/profile') {
+    const body = await readJson(request, 4096);
+    const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : '';
+    const rawPhone = body.phone == null || body.phone === '' ? null : normDigits(body.phone);
+    const phone = rawPhone === null ? null : normPhone(rawPhone);
+    const email = body.email == null || body.email === '' ? null : String(body.email).trim();
+    if (rawPhone !== null && !phone) throw err(400, 'INVALID_PHONE', 'شماره موبایل معتبر نیست');
+    if (email !== null && (email.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))) {
+      throw err(400, 'INVALID_EMAIL', 'نشانی ایمیل معتبر نیست');
+    }
+    try {
+      const updated = await updateMyProfileV2(env.DB_V2, { userId: user.id, fullName, phone, email });
+      return reply({ ok: true, profile: updated });
+    } catch (error) {
+      if (error?.message === 'INVALID_PROFILE_UPDATE') throw err(400, 'INVALID_PROFILE', 'اطلاعات پروفایل معتبر نیست');
+      throw error;
+    }
   }
 
   throw err(404, 'NOT_FOUND', 'مسیر پیدا نشد');
