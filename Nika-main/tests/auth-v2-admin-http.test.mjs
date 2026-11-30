@@ -351,9 +351,15 @@ test('v2 expense disbursements require approved expense and independent chair ve
   const verify='/api/v2/admin/disbursements/'+disbursementId+'/verify';
   await assert.rejects(()=>handleAdminV2(request(verify,{method:'POST',cookie:manager,body:{}}),env,url(verify)),{status:403});
   await handleAdminV2(request(verify,{method:'POST',cookie:chair,body:{}}),env,url(verify));
+  const openingPath='/api/v2/admin/fund-opening-balances';
+  const opening=await handleAdminV2(request(openingPath,{method:'POST',cookie:chair,body:{fundCode:'monthly',amount:5000,effectiveFrom:'2026-12-01'}}),env,url(openingPath));
+  assert.equal(opening.status,201);
+  await assert.rejects(()=>handleAdminV2(request(openingPath,{method:'POST',cookie:chair,body:{fundCode:'monthly',amount:7000,effectiveFrom:'2026-12-01'}}),env,url(openingPath)),{status:409});
+  await assert.rejects(()=>handleAdminV2(request(openingPath,{method:'POST',cookie:manager,body:{fundCode:'owner',amount:1000,effectiveFrom:'2026-12-01'}}),env,url(openingPath)),{status:403});
   const reportUrl='/api/v2/admin/reports/financial?from=2026-12-01&to=2026-12-31&fundCode=monthly';
   const report=await handleAdminV2(request(reportUrl,{cookie:chair}),env,new URL('https://preview.example'+reportUrl));
   const fund=(await report.json()).funds[0];
   assert.equal(fund.cashIn,0);assert.equal(fund.cashOut,900);assert.equal(fund.cashMovement,-900);
+  assert.equal(fund.cashOpeningBalance,5000);assert.equal(fund.cashOpeningDate,'2026-12-01');assert.equal(fund.cashBalance,4100);
  }finally{DB_V2.raw.close();}
 });
