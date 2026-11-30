@@ -132,7 +132,11 @@ test('loginV2 authenticates unit number + registered mobile and stores only a to
       if (sql.includes('FROM chair_tenures')) return null;
       return null;
     },
-    async all() { calls.push({ sql, args, kind: 'all' }); return { results: [] }; },
+    async all() {
+      calls.push({ sql, args, kind: 'all' });
+      if (sql.includes('SELECT id FROM users WHERE username=')) return { results: [{ id: 7 }] };
+      return { results: [] };
+    },
     async run() { calls.push({ sql, args, kind: 'run' }); return { success: true }; }
   }; } }; } };
   const result = await (await import('../src/auth-v2.js')).loginV2(db, '101', mobile, { nowSeconds: NOW });
@@ -158,7 +162,10 @@ test('loginV2 rejects a wrong password and does not create a session', async () 
       if (sql.includes('password_hash,password_salt,password_iterations')) return { password_hash, password_salt: salt, password_iterations: 100000 };
       return null;
     },
-    async all() { return { results: [] }; },
+    async all() {
+      if (sql.includes('SELECT id FROM users WHERE username=')) return { results: [{ id: 7 }] };
+      return { results: [] };
+    },
     async run() { calls.push(sql); return { success: true }; }
   }; } }; } };
   const { loginV2 } = await import('../src/auth-v2.js');
