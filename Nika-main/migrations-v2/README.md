@@ -31,7 +31,7 @@ These migrations define a fresh, isolated staging schema. They are not an upgrad
 - Bootstrap insertion must bind the SHA-256 hash and derive `bootstrap_grant_id` from the matching, unconsumed, unexpired `bootstrap_grants` row in the same INSERT statement. Never accept the grant row ID from the client.
 - Chair succession must complete in one D1 batch: insert pending transfer, mark it completed (which closes the old tenure), then insert the new tenure.
 - Use the same UTC ISO-8601 `YYYY-MM-DDTHH:MM:SSZ` format for all persisted timestamps compared lexicographically.
-- Run schema and negative-path tests against a disposable local SQLite database and then a new dedicated staging D1 before enabling the preview application. These migrations have not yet been executed or validated against D1.
+- The GitHub Actions workflow `Isolated v2 SQLite schema tests` executes all migrations 0001–0011 in an in-memory SQLite database and checks seven schema invariants. This validates SQL compatibility with that SQLite runtime and those specific invariants only; it is not application/API integration testing and does not validate Cloudflare D1 behavior. Before enabling the preview application, add auth/API integration tests against the v2 schema, then validate on a newly provisioned dedicated staging D1. No migration has been run against Cloudflare D1.
 
 ## Preview binding warning
 
