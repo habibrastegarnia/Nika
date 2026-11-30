@@ -7,6 +7,7 @@ Uses only Python's standard-library sqlite3; never connects to Cloudflare/D1.
 from pathlib import Path
 import sqlite3
 import unittest
+from datetime import datetime, timedelta, timezone
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS = ROOT / "migrations-v2"
@@ -149,6 +150,42 @@ class SchemaV2Tests(unittest.TestCase):
                 """INSERT INTO bootstrap_grants(token_hash,created_at,expires_at)
                    VALUES('raw-secret','2026-01-01T00:00:00Z','2026-01-02T00:00:00Z')"""
             )
+
+
+    def test_bootstrap_grant_is_consumed_and_opens_first_chair_tenure(self):
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        created_at = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+        expires_at = (now + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.db.execute("""INSERT INTO bootstrap_grants
+          (token_hash,created_at,expires_at)
+          VALUES (?, ?, ?)""", ("a" * 64, created_at, expires_at))
+        grant_id = self.db.execute(
+            "SELECT id FROM bootstrap_grants WHERE token_hash=?", ("a" * 64,)
+        ).fetchone()[0]
+
+        self.db.execute("""INSERT INTO chair_transfers
+          (kind,to_user_id,bootstrap_grant_id,status,requested_by,requested_at)
+          VALUES ('bootstrap',1,?,'pending',1,?)""", (grant_id, created_at))
+        transfer_id = self.db.execute(
+            "SELECT id FROM chair_transfers WHERE bootstrap_grant_id=?", (grant_id,)
+        ).fetchone()[0]
+        self.db.execute("""UPDATE chair_transfers
+          SET status='completed',completed_at=? WHERE id=?""", (created_at, transfer_id))
+        self.db.execute("""INSERT INTO chair_tenures
+          (user_id,started_at,granted_by_transfer_id)
+          VALUES (1,?,?)""", (created_at, transfer_id))
+
+        grant = self.db.execute("""SELECT consumed_at,consumed_by_transfer_id
+          FROM bootstrap_grants WHERE id=?""", (grant_id,)).fetchone()
+        tenure = self.db.execute("""SELECT user_id,granted_by_transfer_id
+          FROM chair_tenures WHERE ended_at IS NULL""").fetchone()
+        self.assertEqual(grant, (created_at, transfer_id))
+        self.assertEqual(tenure, (1, transfer_id))
+
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("""INSERT INTO chair_transfers
+              (kind,to_user_id,bootstrap_grant_id,status,requested_by,requested_at)
+              VALUES ('bootstrap',1,?,'pending',1,?)""", (grant_id, created_at))
 
 
 if __name__ == "__main__":
