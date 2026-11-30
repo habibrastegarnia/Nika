@@ -210,7 +210,7 @@ export async function handleAdminV2(request, env, url) {
     return reply({ ok: true, units: result.results || [] });
   }
 
-  const unitMatch = url.pathname.match(/^\\/api\\/v2\\/admin\\/units\\/([1-8]0[1-4])$/);
+  const unitMatch = url.pathname.match(/^\/api\/v2\/admin\/units\/([1-8]0[1-4])$/);
   if (unitMatch && request.method === 'PATCH') {
     if (!(user.roles || []).includes('chair')) throw err(403, 'CHAIR_REQUIRED', 'فقط رئیس فعلی هیئت‌مدیره مجاز است');
     const body = await readJson(request, 2048);
