@@ -538,3 +538,44 @@ test('v2 financial audit is restricted and reports clean integrity checks',async
   await assert.rejects(()=>handleAdminV2(request(path,{cookie:resident}),env,url(path)),{status:403});
  }finally{DB_V2.raw.close();}
 });
+
+
+test('v2 resident requests, private messages, moderated noticeboard, rules and resolutions enforce roles',async()=>{
+ const DB_V2=createDB({migrationsDir:'migrations-v2'}),env={DB_V2,V2_BOOTSTRAP_TOKEN:secret};
+ try{
+  const boot='/api/v2/admin/bootstrap';
+  await handleAdminV2(request(boot,{method:'POST',bootstrap:true,body:{unitCode:'101',relation:'owner',fullName:'رئیس',mobile:'09120000001'}}),env,url(boot));
+  const lp='/api/v2/auth/login',sign=async(password)=>{const r=await handleAuthV2(request(lp,{method:'POST',body:{username:'101',password}}),env,url(lp));return 'nika_v2_session='+r.headers.get('Set-Cookie').match(/nika_v2_session=([^;]+)/)[1];};
+  const chair=await sign('09120000001');
+  await handleAdminV2(request('/api/v2/admin/users/bulk',{method:'POST',cookie:chair,body:{members:[{unitCode:'101',relation:'resident',fullName:'ساکن آزمایشی',mobile:'09120000002'}]}}),env,url('/api/v2/admin/users/bulk'));
+  const resident=await sign('09120000002');
+  const residentId=(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000002'").bind().first()).id;
+  const chairId=(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000001'").bind().first()).id;
+  const created=await handleAdminV2(request('/api/v2/requests',{method:'POST',cookie:resident,body:{title:'خرابی چراغ راهرو',body:'چراغ طبقه اول خاموش است',category:'service',kind:'request',boardRequested:true}}),env,url('/api/v2/requests'));
+  assert.equal(created.status,201);const reqId=(await created.json()).request.id;
+  const own=await handleAdminV2(request('/api/v2/requests',{cookie:resident}),env,url('/api/v2/requests'));
+  assert.equal((await own.json()).requests.length,1);
+  await assert.rejects(()=>handleAdminV2(request('/api/v2/admin/requests/'+reqId,{method:'PATCH',cookie:resident,body:{status:'done'}}),env,url('/api/v2/admin/requests/'+reqId)),{status:403});
+  await handleAdminV2(request('/api/v2/admin/requests/'+reqId,{method:'PATCH',cookie:chair,body:{status:'in_progress',response:'در حال پیگیری'}}),env,url('/api/v2/admin/requests/'+reqId));
+  const managerList=await handleAdminV2(request('/api/v2/requests',{cookie:chair}),env,url('/api/v2/requests'));
+  assert.equal((await managerList.json()).requests[0].status,'in_progress');
+  const sent=await handleAdminV2(request('/api/v2/messages',{method:'POST',cookie:resident,body:{recipientId:chairId,body:'لطفاً موضوع را بررسی کنید',boardRequested:true}}),env,url('/api/v2/messages'));
+  assert.equal(sent.status,201);const messageId=(await sent.json()).message.id;
+  const inbox=await handleAdminV2(request('/api/v2/messages?box=inbox',{cookie:chair}),env,new URL('https://preview.example/api/v2/messages?box=inbox'));
+  assert.equal((await inbox.json()).messages.length,1);
+  await handleAdminV2(request('/api/v2/admin/messages/'+messageId+'/board-approve',{method:'POST',cookie:chair,body:{}}),env,url('/api/v2/admin/messages/'+messageId+'/board-approve'));
+  const notices=await handleAdminV2(request('/api/v2/notices',{cookie:resident}),env,url('/api/v2/notices'));
+  assert.ok((await notices.json()).notices.some(x=>x.source==='message'));
+  const notice=await handleAdminV2(request('/api/v2/notices',{method:'POST',cookie:chair,body:{title:'قطع آب',body:'فردا از ساعت ۹ تا ۱۱'}}),env,url('/api/v2/notices'));
+  assert.equal(notice.status,201);
+  const rule=await handleAdminV2(request('/api/v2/rules',{method:'POST',cookie:chair,body:{title:'ساعت سکوت',body:'رعایت آرامش پس از ساعت ۲۲'}}),env,url('/api/v2/rules'));
+  assert.equal(rule.status,201);
+  const resolution=await handleAdminV2(request('/api/v2/resolutions',{method:'POST',cookie:chair,body:{meetingDate:'2026-11-30',title:'تعمیر آسانسور',body:'تصویب شد',responsibleUserId:residentId,dueDate:'2026-12-10'}}),env,url('/api/v2/resolutions'));
+  assert.equal(resolution.status,201);const resolutionId=(await resolution.json()).resolutionId;
+  await handleAdminV2(request('/api/v2/resolutions/'+resolutionId,{method:'PATCH',cookie:chair,body:{status:'in_progress'}}),env,url('/api/v2/resolutions/'+resolutionId));
+  const listed=await handleAdminV2(request('/api/v2/resolutions',{cookie:resident}),env,url('/api/v2/resolutions'));
+  assert.equal((await listed.json()).resolutions[0].status,'in_progress');
+  await assert.rejects(()=>handleAdminV2(request('/api/v2/notices',{method:'POST',cookie:resident,body:{title:'اطلاعیه',body:'نباید مجاز باشد'}}),env,url('/api/v2/notices')),{status:403});
+  await assert.rejects(()=>handleAdminV2(request('/api/v2/messages',{method:'POST',cookie:resident,body:{recipientId:residentId,body:'پیام به خود'}}),env,url('/api/v2/messages')),{status:400});
+ }finally{DB_V2.raw.close();}
+});
