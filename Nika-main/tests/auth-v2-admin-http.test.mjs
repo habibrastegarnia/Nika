@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createDB } from './d1-shim.mjs';
+import { handleAdminV2 } from '../src/auth-v2-admin-http.js';
+import { handleAuthV2 } from '../src/auth-v2-http.js';
+
+const now = Math.floor(Date.now() / 1000);
+const iso = new Date(now * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+const secret = 'staging-bootstrap-secret-for-tests-only';
+
+function request(path, { method = 'GET', body, cookie, bootstrap = false } = {}) {
+  const headers = new Headers({ Origin: 'https://preview.example' });
+  if (method !== 'GET') headers.set('X-Nika-Client', '1');
+  if (body !== undefined) headers.set('Content-Type', 'application/json');
+  if (cookie) headers.set('Cookie', cookie);
+  if (bootstrap) headers.set('X-Nika-Bootstrap', secret);
+  return new Request('https://preview.example' + path, {
+    method, headers, body: body === undefined ? undefined : JSON.stringify(body)
+  });
+}
+const url = path => new URL('https://preview.example' + path);
+
+test('v2 admin bootstrap creates first chair atomically; bulk enrollment and role assignment require that chair', async () => {
+  const DB_V2 = createDB({ migrationsDir: 'migrations-v2' });
+  const env = { DB_V2, V2_BOOTSTRAP_TOKEN: secret };
+  try {
+    const bootPath = '/api/v2/admin/bootstrap';
+    const boot = await handleAdminV2(request(bootPath, {
+      method: 'POST', bootstrap: true,
+      body: { unitCode: '101', relation: 'owner', fullName: 'رئیس آزمایشی', mobile: '09120000001' }
+    }), env, url(bootPath));
+    assert.equal(boot.status, 200);
+    const bootBody = await boot.json();
+    assert.equal(bootBody.user.username, '101');
+    assert.ok(bootBody.user.roles.includes('chair'));
+    assert.ok(bootBody.user.roles.includes('owner'));
+    assert.equal(bootBody.user.must_change_password, false);
+
+    await assert.rejects(() => handleAdminV2(request(bootPath, {
+      method: 'POST', bootstrap: true,
+      body: { unitCode: '101', relation: 'owner', fullName: 'تلاش دوباره', mobile: '09120000003' }
+    }), env, url(bootPath)), { status: 409 });
+
+    const loginPath = '/api/v2/auth/login';
+    const login = await handleAuthV2(request(loginPath, {
+      method: 'POST', body: { username: '101', password: '09120000001' }
+    }), env, url(loginPath));
+    const token = login.headers.get('Set-Cookie').match(/nika_v2_session=([^;]+)/)[1];
+    const cookie = 'nika_v2_session=' + token;
+
+    const bulkPath = '/api/v2/admin/users/bulk';
+    const bulk = await handleAdminV2(request(bulkPath, {
+      method: 'POST', cookie,
+      body: { members: [
+        { unitCode: '101', relation: 'resident', fullName: 'ساکن یکصد و یک', mobile: '09120000002' },
+        { unitCode: '102', relation: 'owner', fullName: 'مالک یکصد و دو', mobile: '09120000003' },
+        { unitCode: '102', relation: 'resident', fullName: 'ساکن یکصد و دو', mobile: '09120000004' }
+      ] }
+    }), env, url(bulkPath));
+    assert.equal(bulk.status, 201);
+    assert.equal((await bulk.json()).result.created, 3);
+
+    const target = await DB_V2.prepare("SELECT id FROM users WHERE phone=?").bind('09120000003').first();
+    const rolePath = '/api/v2/admin/roles';
+    const assigned = await handleAdminV2(request(rolePath, {
+      method: 'POST', cookie, body: { userId: target.id, roleCode: 'finance_manager' }
+    }), env, url(rolePath));
+    assert.equal(assigned.status, 201);
+    const role = await DB_V2.prepare(`SELECT r.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id
+      WHERE ur.user_id=? AND ur.revoked_at IS NULL AND r.code='finance_manager'`).bind(target.id).first();
+    assert.equal(role.code, 'finance_manager');
+  } finally { DB_V2.raw.close(); }
+});
+
+test('v2 admin routes never fall back to legacy DB and bootstrap requires configured secret', async () => {
+  const path = '/api/v2/admin/bootstrap';
+  const req = request(path, { method: 'POST', bootstrap: true,
+    body: { unitCode: '101', relation: 'owner', fullName: 'آزمون', mobile: '09120000001' } });
+  await assert.rejects(() => handleAdminV2(req, { DB: {} }, url(path)),
+    { status: 503, code: 'V2_DATABASE_NOT_CONFIGURED' });
+
+  const DB_V2 = createDB({ migrationsDir: 'migrations-v2' });
+  try {
+    await assert.rejects(() => handleAdminV2(request(path, { method: 'POST',
+      body: { unitCode: '101', relation: 'owner', fullName: 'آزمون', mobile: '09120000001' } }),
+      { DB_V2, V2_BOOTSTRAP_TOKEN: secret }, url(path)), { status: 403, code: 'BOOTSTRAP_FORBIDDEN' });
+  } finally { DB_V2.raw.close(); }
+});
