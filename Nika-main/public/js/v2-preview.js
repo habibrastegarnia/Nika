@@ -32,6 +32,15 @@ function showSession(user) {
     memberships.length ? 'واحد: ' + memberships.join('، ') : 'عضویت واحد ثبت نشده'].join(' | ');
   status.textContent = 'ورود به نسخه آزمایشی برقرار است.';
   const isChair = (user.roles || []).includes('chair');
+  const commRoles=user.roles||[],canModerateBoard=commRoles.some(x=>['chair','board_member','exec_manager'].includes(x));
+  const canWriteBoard=commRoles.some(x=>['chair','board_member'].includes(x));
+  const canManageRequests=canModerateBoard||commRoles.includes('finance_manager');
+  $('v2CommsPanel').classList.remove('v2-hide');
+  $('v2RequestManager').classList.toggle('v2-hide',!canManageRequests);
+  $('v2NoticeCompose').classList.toggle('v2-hide',!canModerateBoard);
+  $('v2RulesManage').classList.toggle('v2-hide',!canWriteBoard);
+  $('v2ResolutionManage').classList.toggle('v2-hide',!canWriteBoard);
+  loadCommunications();
   const canReviewPayments=isChair||(user.roles||[]).includes('finance_manager');
   $('v2PaymentsPanel').classList.remove('v2-hide');
   $('v2PaymentReviewPanel').classList.toggle('v2-hide',!canReviewPayments);
@@ -56,7 +65,7 @@ function showSession(user) {
 }
 function showLogin(message = '') {
   activeUser = null;
-  $('v2PaymentsPanel').classList.add('v2-hide');$('v2PaymentReviewPanel').classList.add('v2-hide');
+  $('v2PaymentsPanel').classList.add('v2-hide');$('v2PaymentReviewPanel').classList.add('v2-hide');$('v2CommsPanel').classList.add('v2-hide');
   $('v2Session').classList.add('v2-hide');
   $('v2Logout').classList.add('v2-hide');
   $('v2BulkPanel').classList.add('v2-hide');
@@ -612,3 +621,93 @@ $('v2OpeningSubmit').addEventListener('click',async()=>{
 });
 
 $('v2LedgerLoad').addEventListener('click',loadCashLedger);
+
+
+function commLine(container,text){
+ const row=document.createElement('div');row.style.cssText='border-bottom:1px solid #eaecf0;padding:9px 2px;white-space:pre-wrap;line-height:1.9';row.textContent=text;container.append(row);return row;
+}
+async function loadCommunications(){
+ await Promise.allSettled([loadV2Requests(),loadV2Messages(),loadV2Notices(),loadV2Rules(),loadV2Resolutions(),loadMessageRecipients()]);
+}
+async function loadV2Requests(){
+ const own=$('v2RequestList'),managed=$('v2RequestManagerList');own.replaceChildren();managed.replaceChildren();
+ try{
+  const data=await request('/api/v2/requests');
+  const labels={open:'ثبت‌شده',in_progress:'در حال پیگیری',done:'انجام‌شده',rejected:'ردشده'};
+  (data.requests||[]).forEach(item=>{
+   const text='واحد '+(item.unit_code||'—')+' | '+(item.kind==='suggestion'?'پیشنهاد':'درخواست')+' | '+item.title+'\n'+(item.body||'')+'\nوضعیت: '+(labels[item.status]||item.status)+(item.response?'\nپاسخ مدیریت: '+item.response:'');
+   commLine(own,text);
+   if(activeUser&&(activeUser.roles||[]).some(x=>['chair','board_member','exec_manager','finance_manager'].includes(x))){
+    const row=commLine(managed,'#'+item.id+' | واحد '+(item.unit_code||'—')+' | '+item.title+' | '+(labels[item.status]||item.status));
+    const select=document.createElement('select');select.className='v2-field';select.innerHTML='<option value="open">ثبت‌شده</option><option value="in_progress">در حال پیگیری</option><option value="done">انجام‌شده</option><option value="rejected">ردشده</option>';select.value=item.status;
+    const response=document.createElement('input');response.className='v2-field';response.placeholder='پاسخ یا توضیح برای درخواست‌دهنده';response.maxLength=2000;response.value=item.response||'';
+    const save=document.createElement('button');save.className='v2-btn';save.type='button';save.textContent='ذخیره پیگیری';
+    save.addEventListener('click',async()=>{save.disabled=true;try{await request('/api/v2/admin/requests/'+item.id,{method:'PATCH',body:{status:select.value,response:response.value}});await loadV2Requests();}catch(e){save.textContent=e.message;save.disabled=false;}});
+    row.append(select,response,save);
+   }
+  });
+  if(!(data.requests||[]).length){commLine(own,'هنوز درخواستی ثبت نشده است.');}
+ }catch(e){commLine(own,e.message);}
+}
+async function loadMessageRecipients(){
+ const select=$('v2MessageRecipient');if(!select)return;select.replaceChildren();
+ try{
+  const data=await request('/api/v2/message-recipients');
+  (data.recipients||[]).forEach(x=>{const option=document.createElement('option');option.value=x.id;option.textContent=x.full_name+' — '+({chair:'رئیس هیئت‌مدیره',board_member:'عضو هیئت‌مدیره',exec_manager:'مدیر اجرایی',finance_manager:'مدیر مالی'}[x.role_code]||'مدیر');select.append(option);});
+  if(!select.options.length){const option=document.createElement('option');option.value='';option.textContent='مدیر فعالی برای دریافت پیام ثبت نشده است';select.append(option);}
+ }catch(e){const option=document.createElement('option');option.value='';option.textContent=e.message;select.append(option);}
+}
+async function loadV2Messages(){
+ const out=$('v2MessageList');out.replaceChildren();
+ try{
+  const box=$('v2MessageBox').value,data=await request('/api/v2/messages?box='+box);
+  (data.messages||[]).forEach(item=>{
+   const incoming=item.recipient_id===activeUser.id;
+   const row=commLine(out,(incoming?'از: '+item.sender_name:'به: '+item.recipient_name)+' | '+item.created_at+'\n'+item.body+(item.board_requested?'\nدرخواست انتشار در تابلو: '+(item.board_approved_at?'تأیید شده':'در انتظار تأیید'):''));
+   if(item.board_requested&&!item.board_approved_at&&(activeUser.roles||[]).some(x=>['chair','board_member','exec_manager'].includes(x))){
+    const approve=document.createElement('button');approve.className='v2-btn';approve.type='button';approve.textContent='تأیید انتشار در تابلو';
+    approve.addEventListener('click',async()=>{approve.disabled=true;try{await request('/api/v2/admin/messages/'+item.id+'/board-approve',{method:'POST',body:{}});await loadV2Messages();await loadV2Notices();}catch(e){approve.textContent=e.message;approve.disabled=false;}});row.append(approve);
+   }
+  });
+  if(!(data.messages||[]).length)commLine(out,'پیامی در این صندوق وجود ندارد.');
+ }catch(e){commLine(out,e.message);}
+}
+async function loadV2Notices(){
+ const out=$('v2NoticeList');out.replaceChildren();
+ try{const data=await request('/api/v2/notices');(data.notices||[]).forEach(n=>commLine(out,n.created_at+' | '+n.title+'\n'+n.body));if(!data.notices.length)commLine(out,'تابلوی ساختمان هنوز اطلاعیه‌ای ندارد.');}catch(e){commLine(out,e.message);}
+}
+async function loadV2Rules(){
+ const out=$('v2RuleList');out.replaceChildren();
+ try{const data=await request('/api/v2/rules');(data.rules||[]).forEach(x=>commLine(out,x.title+'\n'+x.body));if(!data.rules.length)commLine(out,'مقرراتی ثبت نشده است.');}catch(e){commLine(out,e.message);}
+}
+async function loadV2Resolutions(){
+ const out=$('v2ResolutionList');out.replaceChildren();const labels={open:'باز',in_progress:'در حال اجرا',done:'انجام‌شده',cancelled:'لغوشده'};
+ try{
+  const data=await request('/api/v2/resolutions');(data.resolutions||[]).forEach(x=>{
+   const row=commLine(out,'جلسه '+x.meeting_date+' | '+x.title+'\n'+x.body+'\nمسئول: '+(x.responsible_name||'تعیین نشده')+' | مهلت: '+(x.due_date||'—')+' | وضعیت: '+(labels[x.status]||x.status));
+   if((activeUser.roles||[]).some(r=>['chair','board_member'].includes(r))){
+    const select=document.createElement('select');select.className='v2-field';Object.entries(labels).forEach(([v,l])=>{const o=document.createElement('option');o.value=v;o.textContent=l;select.append(o);});select.value=x.status;
+    const save=document.createElement('button');save.className='v2-btn';save.type='button';save.textContent='به‌روزرسانی وضعیت';
+    save.addEventListener('click',async()=>{save.disabled=true;try{await request('/api/v2/resolutions/'+x.id,{method:'PATCH',body:{status:select.value}});await loadV2Resolutions();}catch(e){save.textContent=e.message;save.disabled=false;}});row.append(select,save);
+   }
+  });if(!data.resolutions.length)commLine(out,'مصوبه‌ای ثبت نشده است.');
+ }catch(e){commLine(out,e.message);}
+}
+$('v2RequestSubmit').addEventListener('click',async()=>{
+ const status=$('v2RequestStatus'),title=$('v2RequestTitle').value.trim(),body=$('v2RequestBody').value.trim();
+ if(title.length<3){status.textContent='عنوان درخواست را وارد کنید.';return;}status.textContent='در حال ثبت…';
+ try{await request('/api/v2/requests',{method:'POST',body:{title,body,category:$('v2RequestCategory').value,kind:$('v2RequestKind').value}});status.textContent='درخواست یا پیشنهاد ثبت شد.';$('v2RequestTitle').value='';$('v2RequestBody').value='';await loadV2Requests();}catch(e){status.textContent=e.message;}
+});
+$('v2RequestRefresh').addEventListener('click',loadV2Requests);
+$('v2MessageSend').addEventListener('click',async()=>{
+ const status=$('v2MessageStatus'),recipientId=Number($('v2MessageRecipient').value),body=$('v2MessageBody').value.trim();
+ if(!recipientId||!body){status.textContent='گیرنده و متن پیام را مشخص کنید.';return;}status.textContent='در حال ارسال…';
+ try{await request('/api/v2/messages',{method:'POST',body:{recipientId,body,boardRequested:$('v2MessageBoard').checked}});status.textContent='پیام ارسال شد.';$('v2MessageBody').value='';$('v2MessageBoard').checked=false;await loadV2Messages();}catch(e){status.textContent=e.message;}
+});
+$('v2MessageRefresh').addEventListener('click',loadV2Messages);$('v2MessageBox').addEventListener('change',loadV2Messages);
+$('v2NoticeRefresh').addEventListener('click',loadV2Notices);
+$('v2NoticeSubmit').addEventListener('click',async()=>{const status=$('v2NoticeStatus');try{await request('/api/v2/notices',{method:'POST',body:{title:$('v2NoticeTitle').value.trim(),body:$('v2NoticeBody').value.trim()}});status.textContent='اطلاعیه منتشر شد.';$('v2NoticeTitle').value='';$('v2NoticeBody').value='';await loadV2Notices();}catch(e){status.textContent=e.message;}});
+$('v2RuleRefresh').addEventListener('click',loadV2Rules);
+$('v2RuleSubmit').addEventListener('click',async()=>{const status=$('v2RuleStatus');try{await request('/api/v2/rules',{method:'POST',body:{title:$('v2RuleTitle').value.trim(),body:$('v2RuleBody').value.trim()}});status.textContent='مقرره ثبت شد.';$('v2RuleTitle').value='';$('v2RuleBody').value='';await loadV2Rules();}catch(e){status.textContent=e.message;}});
+$('v2ResolutionRefresh').addEventListener('click',loadV2Resolutions);
+$('v2ResolutionSubmit').addEventListener('click',async()=>{const status=$('v2ResolutionStatus');try{await request('/api/v2/resolutions',{method:'POST',body:{meetingDate:$('v2ResolutionDate').value,title:$('v2ResolutionTitle').value.trim(),body:$('v2ResolutionBody').value.trim(),dueDate:$('v2ResolutionDue').value||null}});status.textContent='مصوبه ثبت شد.';$('v2ResolutionTitle').value='';$('v2ResolutionBody').value='';await loadV2Resolutions();}catch(e){status.textContent=e.message;}});
