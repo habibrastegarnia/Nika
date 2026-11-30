@@ -8,6 +8,13 @@ on:
       - "Nika-main/migrations-v2/**"
       - "Nika-main/tests/schema_v2_test.py"
       - ".github/workflows/schema-v2-sqlite.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "Nika-main/migrations-v2/**"
+      - "Nika-main/tests/schema_v2_test.py"
+      - ".github/workflows/schema-v2-sqlite.yml"
   workflow_dispatch:
 
 jobs:
