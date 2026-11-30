@@ -30,6 +30,10 @@ function showSession(user) {
     memberships.length ? 'واحد: ' + memberships.join('، ') : 'عضویت واحد ثبت نشده'].join(' | ');
   status.textContent = 'ورود به نسخه آزمایشی برقرار است.';
   const isChair = (user.roles || []).includes('chair');
+  const canReviewPayments=isChair||(user.roles||[]).includes('finance_manager');
+  $('v2PaymentsPanel').classList.remove('v2-hide');
+  $('v2PaymentReviewPanel').classList.toggle('v2-hide',!canReviewPayments);
+  loadMyPayments();if(canReviewPayments)loadPendingPayments();
   $('v2BulkPanel').classList.toggle('v2-hide', !isChair);
   $('v2RolesPanel').classList.toggle('v2-hide', !isChair);
   $('v2ChairTransferPanel').classList.toggle('v2-hide', !isChair);
@@ -42,6 +46,7 @@ function showSession(user) {
   if (isChair) loadRoleUsers();
 }
 function showLogin(message = '') {
+  $('v2PaymentsPanel').classList.add('v2-hide');$('v2PaymentReviewPanel').classList.add('v2-hide');
   $('v2Session').classList.add('v2-hide');
   $('v2Logout').classList.add('v2-hide');
   $('v2BulkPanel').classList.add('v2-hide');
@@ -379,3 +384,9 @@ $('v2ChargeIssue').addEventListener('click',async()=>{
   await previewCharges();
  }catch(e){out.textContent=e.message;button.disabled=false;}
 });
+
+const paymentLabels={recorded:'در انتظار بررسی',verified:'تأیید شده',rejected:'رد شده'};
+async function loadMyPayments(){try{const d=await request('/api/v2/payments/me');$('v2PaymentHistory').textContent='سوابق: '+(d.payments.length?d.payments.map(p=>'#'+p.id+' '+p.fund_code+' '+formatToman(p.amount)+' — '+paymentLabels[p.status]+'؛ منظورشده '+formatToman(p.allocated_amount)).join(' | '):'پرداختی ثبت نشده است');}catch(e){$('v2PaymentHistory').textContent=e.message;}}
+$('v2PaymentSubmit').addEventListener('click',async()=>{const b=$('v2PaymentSubmit'),o=$('v2PaymentStatus'),amount=Number($('v2PaymentAmount').value);if(!Number.isSafeInteger(amount)||amount<=0){o.textContent='مبلغ معتبر وارد کنید.';return;}b.disabled=true;try{const d=await request('/api/v2/payments',{method:'POST',body:{fundCode:$('v2PaymentFund').value,amount,method:$('v2PaymentMethod').value}});o.textContent='پرداخت شماره '+d.payment.id+' ثبت شد و در انتظار تأیید است.';$('v2PaymentAmount').value='';await loadMyPayments();}catch(e){o.textContent=e.message;}finally{b.disabled=false;}});
+async function loadPendingPayments(){const o=$('v2PaymentPending');o.textContent='در حال دریافت…';try{const d=await request('/api/v2/admin/payments');o.replaceChildren();if(!d.payments.length){o.textContent='پرداخت در انتظار بررسی وجود ندارد.';return;}d.payments.forEach(p=>{const row=document.createElement('div'),label=document.createElement('span'),b=document.createElement('button');label.textContent='#'+p.id+' | '+p.payer_name+' | '+p.fund_code+' | '+formatToman(p.amount)+' | '+p.method;b.type='button';b.className='v2-btn';b.textContent='تأیید پرداخت';b.addEventListener('click',async()=>{if(!confirm('پرداخت شماره '+p.id+' تأیید شود؟'))return;b.disabled=true;try{const r=await request('/api/v2/admin/payments/'+p.id+'/verify',{method:'POST',body:{}});label.textContent+=' | تأیید شد؛ تخصیص '+formatToman(r.allocatedAmount)+'؛ بستانکاری '+formatToman(r.remainingCredit);b.remove();await loadPendingPayments();}catch(e){label.textContent+=' | '+e.message;b.disabled=false;}});row.append(label,b);o.append(row);});}catch(e){o.textContent=e.message;}}
+$('v2PaymentRefresh').addEventListener('click',loadPendingPayments);
