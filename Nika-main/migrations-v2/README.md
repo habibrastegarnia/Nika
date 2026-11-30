@@ -37,7 +37,7 @@ These migrations define a fresh, isolated v2 schema. They are not an upgrade pat
 - Bootstrap insertion must bind the SHA-256 hash and derive `bootstrap_grant_id` from the matching, unconsumed, unexpired `bootstrap_grants` row in the same INSERT statement. Never accept the grant row ID from the client.
 - Chair succession must complete in one D1 batch: insert pending transfer, mark it completed (which closes the old tenure), then insert the new tenure.
 - Use the same UTC ISO-8601 `YYYY-MM-DDTHH:MM:SSZ` format for all persisted timestamps compared lexicographically.
-- The GitHub Actions SQLite schema workflow executes migrations 0001–0013 in an in-memory SQLite database and checks schema invariants. This validates SQL compatibility with that SQLite runtime; it does not validate Cloudflare D1 behavior.
+- The GitHub Actions SQLite schema workflow executes migrations 0001–0016 in an in-memory SQLite database and checks schema invariants. This validates SQL compatibility with that SQLite runtime; it does not validate Cloudflare D1 behavior.
 
 ## Isolated v2 HTTP authentication
 
@@ -60,7 +60,7 @@ The existing Preview config at the repository root binds `DB` to the legacy `nik
 Before v2 can be exercised online, all of the following must be completed deliberately:
 
 1. Provision a **new** D1 database dedicated to the v2 preview. Do not reuse `nika-db` or `nika-staging`.
-2. Apply migrations `0001_identity.sql` through `0013_expense_liabilities.sql` to that new database and verify the migration list.
+2. Apply migrations `0001_identity.sql` through `0016_fund_cash_transactions.sql` to that new database and verify the migration list.
 3. Bind that database to the preview Worker as `DB_V2`; keep the existing legacy `DB` binding separate and do not point either binding at production.
 4. Configure the v2 bootstrap secret on the preview Worker only. Do not put it in browser code, repository files, workflow logs, or D1.
 5. Verify the preview reports the v2 database as configured before creating synthetic test accounts.
