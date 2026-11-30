@@ -11,7 +11,7 @@ CREATE TABLE users (
   email TEXT,
   password_hash TEXT NOT NULL,
   password_salt TEXT NOT NULL,
-  password_iterations INTEGER NOT NULL DEFAULT 600000 CHECK (password_iterations >= 100000),
+  password_iterations INTEGER NOT NULL DEFAULT 100000 CHECK (password_iterations >= 100000),
   must_change_password INTEGER NOT NULL DEFAULT 0 CHECK (must_change_password IN (0,1)),
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','inactive')),
   created_at TEXT NOT NULL,
