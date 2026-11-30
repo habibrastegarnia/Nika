@@ -40,10 +40,11 @@ jobs:
             0010_audit_backup.sql \
             0011_operational_workflows.sql \
             0012_building_settings.sql \
-            0013_expense_liabilities.sql
+            0013_expense_liabilities.sql \
+            0014_expense_disbursements.sql
           do
             test -f "Nika-main/migrations-v2/$migration"
           done
           count=$(find Nika-main/migrations-v2 -maxdepth 1 -type f -name '*.sql' | wc -l)
-          test "$count" -eq 13
-          echo "All thirteen v2 migration files are present."
+          test "$count" -eq 14
+          echo "All fourteen v2 migration files are present."
