@@ -863,3 +863,30 @@ test('v2 management role revocation is chair-only and preserves the unit members
     }), env, url(rolesPath)), { status: 404, code: 'ACTIVE_ROLE_NOT_FOUND' });
   } finally { DB_V2.raw.close(); }
 });
+
+
+test('v2 payment membership end timestamp is exclusive',async()=>{
+ const DB_V2=createDB({migrationsDir:'migrations-v2'}),env={DB_V2,V2_BOOTSTRAP_TOKEN:secret};
+ try{
+  const boot='/api/v2/admin/bootstrap';
+  await handleAdminV2(request(boot,{method:'POST',bootstrap:true,body:{unitCode:'101',relation:'owner',fullName:'رئیس',mobile:'09120000001'}}),env,url(boot));
+  const lp='/api/v2/auth/login',sign=async(password)=>{const r=await handleAuthV2(request(lp,{method:'POST',body:{username:'101',password}}),env,url(lp));return 'nika_v2_session='+r.headers.get('Set-Cookie').match(/nika_v2_session=([^;]+)/)[1];};
+  const chair=await sign('09120000001');
+  await handleAdminV2(request('/api/v2/admin/users/bulk',{method:'POST',cookie:chair,body:{members:[
+   {unitCode:'101',relation:'resident',fullName:'ساکن مرزی',mobile:'09120000002'}
+  ]}}),env,url('/api/v2/admin/users/bulk'));
+  const resident=await sign('09120000002');
+  const residentId=(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000002'").first()).id;
+  await DB_V2.prepare("UPDATE unit_memberships SET valid_from='2026-01-01T00:00:00Z',valid_to=? WHERE user_id=? AND relation='resident'").bind(iso,residentId).run();
+  const before=new Date(Date.parse(iso)-1000).toISOString().replace(/\.000Z$/,'Z');
+  const accepted=await handleAdminV2(request('/api/v2/payments',{method:'POST',cookie:resident,body:{
+   fundCode:'monthly',amount:100,method:'transfer',paidAt:before
+  }}),env,url('/api/v2/payments'));
+  assert.equal(accepted.status,201);
+  const atEnd=await handleAdminV2(request('/api/v2/payments',{method:'POST',cookie:resident,body:{
+   fundCode:'monthly',amount:100,method:'transfer',paidAt:iso
+  }}),env,url('/api/v2/payments'));
+  assert.equal(atEnd.status,403);
+  assert.equal((await atEnd.json()).error,'PAYMENT_RELATION_REQUIRED');
+ }finally{DB_V2.raw.close();}
+});
