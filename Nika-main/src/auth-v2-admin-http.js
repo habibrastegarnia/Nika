@@ -105,8 +105,8 @@ export async function handleAdminV2(request, env, url) {
     for (const account of activeUsers.results || []) {
       const memberships = await env.DB_V2.prepare(`SELECT u.code AS unit_code,m.relation
         FROM unit_memberships m JOIN units u ON u.id=m.unit_id
-        WHERE m.user_id=? AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>?)
-        ORDER BY m.valid_from DESC`).bind(account.id, now, now).all();
+        WHERE m.user_id=? AND m.valid_to IS NULL
+        ORDER BY m.valid_from DESC`).bind(account.id).all();
       const assigned = await env.DB_V2.prepare(`SELECT r.code FROM user_roles ur
         JOIN roles r ON r.id=ur.role_id
         WHERE ur.user_id=? AND ur.revoked_at IS NULL ORDER BY r.code`).bind(account.id).all();
