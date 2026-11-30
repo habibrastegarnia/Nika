@@ -451,7 +451,7 @@ export async function handleAdminV2(request, env, url) {
     const from = url.searchParams.get('from') || '0001-01-01';
     const to = url.searchParams.get('to') || '9999-12-31';
     const fundCode = url.searchParams.get('fundCode') || 'all';
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(from) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(to) ||
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) ||
         from > to || !['all', 'monthly', 'owner'].includes(fundCode)) {
       throw err(400, 'INVALID_REPORT_FILTER', 'بازه زمانی یا صندوق انتخاب‌شده معتبر نیست');
     }
