@@ -98,24 +98,27 @@ export async function handleAdminV2(request, env, url) {
       throw err(403, 'CHAIR_REQUIRED', 'فقط رئیس فعلی هیئت‌مدیره مجاز است');
     }
     const now = new Date().toISOString().replace(/\\.\\d{3}Z$/, 'Z');
-    const rows = await env.DB_V2.prepare(`SELECT u.id,u.full_name,u.username,u.phone,
-      un.code AS unit_code,m.relation
-      FROM users u JOIN unit_memberships m ON m.user_id=u.id
-      JOIN units un ON un.id=m.unit_id
-      WHERE u.status='active' AND m.valid_from<=?
-        AND (m.valid_to IS NULL OR m.valid_to>?)
-      ORDER BY un.code,m.relation,u.full_name`).bind(now, now).all();
+    const activeUsers = await env.DB_V2.prepare(
+      "SELECT id,full_name,username,phone FROM users WHERE status='active' ORDER BY id"
+    ).all();
     const users = [];
-    for (const row of rows.results || []) {
+    for (const account of activeUsers.results || []) {
+      const memberships = await env.DB_V2.prepare(`SELECT u.code AS unit_code,m.relation
+        FROM unit_memberships m JOIN units u ON u.id=m.unit_id
+        WHERE m.user_id=? AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>?)
+        ORDER BY m.valid_from DESC`).bind(account.id, now, now).all();
       const assigned = await env.DB_V2.prepare(`SELECT r.code FROM user_roles ur
         JOIN roles r ON r.id=ur.role_id
-        WHERE ur.user_id=? AND ur.revoked_at IS NULL ORDER BY r.code`).bind(row.id).all();
-      users.push({
-        id: row.id, full_name: row.full_name, username: row.username, phone: row.phone,
-        unit_code: row.unit_code, relation: row.relation,
-        roles: (assigned.results || []).map(role => role.code)
-      });
+        WHERE ur.user_id=? AND ur.revoked_at IS NULL ORDER BY r.code`).bind(account.id).all();
+      for (const membership of memberships.results || []) {
+        users.push({
+          id: account.id, full_name: account.full_name, username: account.username,
+          phone: account.phone, unit_code: membership.unit_code, relation: membership.relation,
+          roles: (assigned.results || []).map(role => role.code)
+        });
+      }
     }
+    users.sort((a,b) => a.unit_code.localeCompare(b.unit_code) || a.relation.localeCompare(b.relation));
     return reply({ ok: true, users });
   }
 
