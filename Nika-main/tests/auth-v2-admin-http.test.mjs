@@ -69,6 +69,14 @@ test('v2 admin bootstrap creates first chair atomically; bulk enrollment and rol
     const role = await DB_V2.prepare(`SELECT r.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id
       WHERE ur.user_id=? AND ur.revoked_at IS NULL AND r.code='finance_manager'`).bind(target.id).first();
     assert.equal(role.code, 'finance_manager');
+
+    const directoryPath = '/api/v2/admin/users';
+    const directory = await handleAdminV2(request(directoryPath, { cookie }), env, url(directoryPath));
+    assert.equal(directory.status, 200);
+    const directoryBody = await directory.json();
+    assert.equal(directoryBody.users.length, 4);
+    assert.ok(directoryBody.users.some(x => x.id === target.id && x.roles.includes('finance_manager')));
+
   } finally { DB_V2.raw.close(); }
 });
 
