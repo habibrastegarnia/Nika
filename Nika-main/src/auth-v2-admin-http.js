@@ -100,7 +100,7 @@ export async function handleAdminV2(request, env, url) {
     const fundCode = body.fundCode, amount = Number(body.amount);
     const effectiveFrom = typeof body.effectiveFrom === 'string' ? body.effectiveFrom : '';
     if (!['monthly','owner'].includes(fundCode) || !Number.isSafeInteger(amount) || amount < 0 ||
-        amount > 100000000000 || !/^\\d{4}-\\d{2}-\\d{2}$/.test(effectiveFrom) ||
+        amount > 100000000000 || !/^\d{4}-\d{2}-\d{2}$/.test(effectiveFrom) ||
         !Number.isFinite(Date.parse(effectiveFrom + 'T00:00:00Z')) ||
         new Date(effectiveFrom + 'T00:00:00Z').toISOString().slice(0,10) !== effectiveFrom) {
       throw err(400, 'INVALID_FUND_OPENING', 'صندوق، مبلغ یا تاریخ موجودی افتتاحیه معتبر نیست');
@@ -109,7 +109,7 @@ export async function handleAdminV2(request, env, url) {
     if (!fund) throw err(404, 'FUND_NOT_FOUND', 'صندوق پیدا نشد');
     const existing = await env.DB_V2.prepare('SELECT id FROM fund_cash_openings WHERE fund_id=?').bind(fund.id).first();
     if (existing) throw err(409, 'FUND_OPENING_ALREADY_SET', 'موجودی افتتاحیه این صندوق قبلاً ثبت شده است');
-    const now = new Date().toISOString().replace(/\\.\\d{3}Z$/, 'Z');
+    const now = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
     const inserted = await env.DB_V2.prepare(
       'INSERT INTO fund_cash_openings(fund_id,amount,effective_from,created_by,created_at) VALUES(?,?,?,?,?)'
     ).bind(fund.id, amount, effectiveFrom, user.id, now).run();
