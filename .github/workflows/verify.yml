@@ -25,13 +25,14 @@ jobs:
       - name: Check shared UI JavaScript syntax
         working-directory: Nika-main
         run: node --check public/js/util.js && node --check public/js/ui.js && node --check public/js/pages.js && node --check public/js/main.js && node --check public/js/admin.js
-      - name: Run API tests (legacy production API)
+      - name: Run legacy API and security tests (non-PR)
         if: github.event_name != 'pull_request'
         working-directory: Nika-main
-        run: npm test
-      - name: Skip legacy API tests for isolated v2 preview PR
+        run: npm run test:legacy-api
+      - name: Run current v2 and UI regression tests
         if: github.event_name == 'pull_request'
-        run: echo 'Legacy API suite targets the existing production API; isolated v2 preview is validated by auth-v2 and schema-v2 workflows.'
+        working-directory: Nika-main
+        run: npm test
       - name: Check standalone offline viewer script
         working-directory: Nika-main
         run: |
