@@ -396,7 +396,25 @@ $('v2ChargeIssue').addEventListener('click',async()=>{
 });
 
 const paymentLabels={recorded:'در انتظار بررسی',verified:'تأیید شده',rejected:'رد شده'};
-async function loadMyPayments(){try{const d=await request('/api/v2/payments/me');const funds=d.balances.map(x=>{const net=x.billed-x.paid;const state=net>0?'بدهکار '+formatToman(net):net<0?'بستانکار '+formatToman(-net):'تسویه';return (x.fund_code==='monthly'?'شارژ ماهانه: ':'شارژ مالکانه: ')+state;});const history=d.payments.length?d.payments.map(p=>'#'+p.id+' '+p.fund_code+' '+formatToman(p.amount)+' — '+paymentLabels[p.status]+'؛ منظورشده '+formatToman(p.allocated_amount)).join(' | '):'پرداختی ثبت نشده است';$('v2PaymentHistory').textContent=funds.join(' | ')+'\nسوابق: '+history;}catch(e){$('v2PaymentHistory').textContent=e.message;}}
+async function loadMyPayments(){
+ try{
+  const d=await request('/api/v2/payments/me'),out=$('v2PaymentHistory');out.replaceChildren();
+  const heading=(value)=>{const h=document.createElement('strong');h.textContent=value;out.append(h);};
+  const line=(value)=>{const p=document.createElement('p');p.style.cssText='margin:6px 0;padding:7px 0;border-bottom:1px solid #eaecf0';p.textContent=value;out.append(p);};
+  heading('خلاصه حساب');(d.balances||[]).forEach(x=>{const net=x.billed-x.paid,state=net>0?'بدهکار '+formatToman(net):net<0?'بستانکار '+formatToman(-net):'تسویه';line((x.fund_code==='monthly'?'شارژ ماهانه: ':'شارژ مالکانه: ')+state+' | کل بدهی: '+formatToman(x.billed)+' | پرداخت تأییدشده: '+formatToman(x.paid));});
+  heading('جزئیات بدهی‌ها و سهم هزینه‌ها');
+  if(!(d.liabilities||[]).length)line('هنوز بدهی یا سهم هزینه‌ای برای حساب شما ثبت نشده است.');
+  (d.liabilities||[]).forEach(x=>{const outstanding=x.billed_amount-x.allocated_amount;line((x.fund_code==='monthly'?'صندوق ماهانه':'صندوق مالکانه')+' | '+(x.source_type==='charge'?'شارژ دوره ':'سهم هزینه ')+x.description+' | مبلغ: '+formatToman(x.billed_amount)+' | پرداخت تخصیص‌یافته: '+formatToman(x.allocated_amount)+' | مانده: '+formatToman(outstanding));});
+  heading('سوابق پرداخت‌های شما');
+  if(!(d.payments||[]).length)line('پرداختی ثبت نشده است.');
+  (d.payments||[]).forEach(p=>{
+   line('پرداخت شماره '+p.id+' | '+(p.fund_code==='monthly'?'شارژ ماهانه':'شارژ مالکانه')+' | تاریخ: '+p.paid_at+' | مبلغ: '+formatToman(p.amount)+' | روش: '+p.method+' | وضعیت: '+paymentLabels[p.status]+' | تخصیص‌یافته: '+formatToman(p.allocated_amount));
+   const parts=(d.allocations||[]).filter(a=>a.payment_id===p.id);
+   if(parts.length)parts.forEach(a=>line('  ↳ '+(a.source_type==='charge'?'شارژ دوره ':'هزینه ')+a.description+': '+formatToman(a.amount)));
+   else line('  ↳ هنوز به بدهی مشخصی تخصیص نیافته است.');
+  });
+ }catch(e){$('v2PaymentHistory').textContent=e.message;}
+}
 $('v2PaymentSubmit').addEventListener('click',async()=>{const b=$('v2PaymentSubmit'),o=$('v2PaymentStatus'),amount=Number($('v2PaymentAmount').value);if(!Number.isSafeInteger(amount)||amount<=0){o.textContent='مبلغ معتبر وارد کنید.';return;}b.disabled=true;try{const d=await request('/api/v2/payments',{method:'POST',body:{fundCode:$('v2PaymentFund').value,amount,method:$('v2PaymentMethod').value}});o.textContent='پرداخت شماره '+d.payment.id+' ثبت شد و در انتظار تأیید است.';$('v2PaymentAmount').value='';await loadMyPayments();}catch(e){o.textContent=e.message;}finally{b.disabled=false;}});
 async function loadPendingPayments(){const o=$('v2PaymentPending');o.textContent='در حال دریافت…';try{const d=await request('/api/v2/admin/payments');o.replaceChildren();if(!d.payments.length){o.textContent='پرداخت در انتظار بررسی وجود ندارد.';return;}d.payments.forEach(p=>{const row=document.createElement('div'),label=document.createElement('span'),b=document.createElement('button');label.textContent='#'+p.id+' | '+p.payer_name+' | '+p.fund_code+' | '+formatToman(p.amount)+' | '+p.method;b.type='button';b.className='v2-btn';b.textContent='تأیید پرداخت';b.addEventListener('click',async()=>{if(!confirm('پرداخت شماره '+p.id+' تأیید شود؟'))return;b.disabled=true;try{const r=await request('/api/v2/admin/payments/'+p.id+'/verify',{method:'POST',body:{}});label.textContent+=' | تأیید شد؛ تخصیص '+formatToman(r.allocatedAmount)+'؛ بستانکاری '+formatToman(r.remainingCredit);b.remove();await loadPendingPayments();}catch(e){label.textContent+=' | '+e.message;b.disabled=false;}});row.append(label,b);o.append(row);});}catch(e){o.textContent=e.message;}}
 $('v2PaymentRefresh').addEventListener('click',loadPendingPayments);
