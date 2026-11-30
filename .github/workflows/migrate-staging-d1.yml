@@ -41,7 +41,8 @@ jobs:
             0011_operational_workflows.sql \
             0012_building_settings.sql \
             0013_expense_liabilities.sql \
-            0014_expense_disbursements.sql
+            0014_expense_disbursements.sql \
+            0015_fund_cash_openings.sql
           do
             test -f "Nika-main/migrations-v2/$migration"
           done
