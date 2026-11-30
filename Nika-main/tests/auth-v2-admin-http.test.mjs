@@ -446,6 +446,7 @@ test('v2 unit financial accounts are restricted to finance roles and include his
   await handleAdminV2(request(boot,{method:'POST',bootstrap:true,body:{unitCode:'101',relation:'owner',fullName:'رئیس',mobile:'09120000001'}}),env,url(boot));
   const lp='/api/v2/auth/login',sign=async(password,unit='101')=>{const r=await handleAuthV2(request(lp,{method:'POST',body:{username:unit,password}}),env,url(lp));return 'nika_v2_session='+r.headers.get('Set-Cookie').match(/nika_v2_session=([^;]+)/)[1];};
   const chair=await sign('09120000001');
+  const chairUserIdForIsolation=(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000001'").bind().first()).id;
   await handleAdminV2(request('/api/v2/admin/users/bulk',{method:'POST',cookie:chair,body:{members:[
    {unitCode:'101',relation:'resident',fullName:'ساکن قدیم',mobile:'09120000002'},
    {unitCode:'102',relation:'owner',fullName:'مدیر مالی',mobile:'09120000003'}
