@@ -165,7 +165,7 @@ export async function handleAdminV2(request, env, url) {
       SELECT 'expense',f.code,e.title,l.amount,
         COALESCE((SELECT SUM(a.amount) FROM expense_payment_allocations a JOIN payments p ON p.id=a.payment_id WHERE a.expense_liability_id=l.id AND p.status='verified'),0)
       FROM expense_liabilities l JOIN expenses e ON e.id=l.expense_id JOIN funds f ON f.id=l.fund_id JOIN expense_shares s ON s.id=l.expense_share_id
-      WHERE l.user_id=?
+      WHERE l.user_id=? AND s.unit_id=(SELECT id FROM units WHERE code=?)
       ORDER BY description DESC
     `).bind(user.id,user.username,user.id,user.username).all();
     return reply({ok:true,payments:rows.results||[],balances:balances.results||[],allocations:allocations.results||[],liabilities:liabilities.results||[]});
