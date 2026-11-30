@@ -44,10 +44,12 @@ function showSession(user) {
   $('v2FinancePanel').classList.toggle('v2-hide', !isChair);
   $('v2ChargePanel').classList.toggle('v2-hide', !isChair);
   $('v2ExpensesPanel').classList.toggle('v2-hide', !canReviewPayments);
+  $('v2CashTransactionForm').classList.toggle('v2-hide', !(user.roles || []).includes('finance_manager'));
   $('v2ReportsPanel').classList.toggle('v2-hide', !canReviewPayments);
   $('v2OpeningPanel').classList.toggle('v2-hide', !isChair);
   if(canReviewPayments)loadFinancialReport();
   if(canReviewPayments)loadExpenses();
+  if(canReviewPayments)loadCashTransactions();
   if (isChair) loadFinanceSettings();
   if (isChair) loadBuildingProfile();
   if (isChair) loadRoleUsers();
@@ -63,7 +65,7 @@ function showLogin(message = '') {
   $('v2ReplacePanel').classList.add('v2-hide');
   $('v2BuildingPanel').classList.add('v2-hide');
   $('v2FinancePanel').classList.add('v2-hide');
-  $('v2ChargePanel').classList.add('v2-hide');$('v2ExpensesPanel').classList.add('v2-hide');$('v2ReportsPanel').classList.add('v2-hide');$('v2OpeningPanel').classList.add('v2-hide');
+  $('v2ChargePanel').classList.add('v2-hide');$('v2ExpensesPanel').classList.add('v2-hide');$('v2ReportsPanel').classList.add('v2-hide');$('v2OpeningPanel').classList.add('v2-hide');$('v2CashTransactionForm').classList.add('v2-hide');
   form.classList.remove('v2-hide');
   errorBox.textContent = message;
 }
@@ -427,6 +429,7 @@ async function loadExpenses(){
    o.append(row);
   });
   await loadDisbursements();
+  await loadCashTransactions();
  }catch(e){o.textContent=e.message;}
 }
 async function loadDisbursements(){
@@ -448,6 +451,28 @@ async function loadDisbursements(){
  }catch(e){o.textContent=e.message;}
 }
 
+async function loadCashTransactions(){
+ const output=$('v2CashPending');if(!output)return;output.textContent='در حال دریافت گردش‌های متفرقه…';
+ try{
+  const data=await request('/api/v2/admin/cash-transactions?status=recorded');output.replaceChildren();
+  if(!data.transactions.length){output.textContent='گردش متفرقه در انتظار بررسی وجود ندارد.';return;}
+  data.transactions.forEach(item=>{
+   const row=document.createElement('div'),label=document.createElement('span');
+   const direction=item.direction==='income'?'دریافت':'پرداخت';
+   const fund=item.fund_code==='monthly'?'شارژ ماهانه':'شارژ مالکانه';
+   label.textContent='#'+item.id+' | '+direction+' | '+fund+' | '+item.title+' | '+formatToman(item.amount)+' | '+item.occurred_at+' | ثبت‌کننده: '+item.recorder_name;
+   row.append(label);
+   if((activeUser?.roles||[]).includes('chair')){
+    const verify=document.createElement('button');verify.type='button';verify.className='v2-btn';verify.textContent='تأیید گردش';
+    verify.addEventListener('click',async()=>{if(!confirm('این گردش نقدی تأیید شود؟'))return;try{await request('/api/v2/admin/cash-transactions/'+item.id+'/verify',{method:'POST',body:{}});await loadCashTransactions();await loadFinancialReport();}catch(e){label.textContent+=' — '+e.message;}});
+    const reject=document.createElement('button');reject.type='button';reject.className='v2-btn';reject.style.background='#475467';reject.textContent='رد گردش';
+    reject.addEventListener('click',async()=>{const reason=prompt('دلیل رد گردش را وارد کنید:');if(!reason)return;try{await request('/api/v2/admin/cash-transactions/'+item.id+'/reject',{method:'POST',body:{reason}});await loadCashTransactions();}catch(e){label.textContent+=' — '+e.message;}});
+    row.append(verify,reject);
+   }
+   output.append(row);
+  });
+ }catch(e){output.textContent=e.message;}
+}
 async function loadFinancialReport(){
  const status=$('v2ReportStatus'),fundsBox=$('v2ReportFunds'),accountsBox=$('v2ReportAccounts');
  status.textContent='در حال تهیه گزارش…';fundsBox.replaceChildren();accountsBox.replaceChildren();
@@ -462,9 +487,11 @@ async function loadFinancialReport(){
    const name=document.createElement('strong');name.textContent=f.fundCode==='monthly'?'صندوق شارژ ماهانه':'صندوق شارژ مالکانه';
    const info=document.createElement('p');info.textContent='بدهی ثبت‌شده: '+formatToman(f.billed)+' | پرداخت تأییدشده: '+formatToman(f.paid)+' | تخصیص به بدهی: '+formatToman(f.allocated);
    const net=document.createElement('p');net.textContent='خالص مطالبات: '+formatToman(f.netBalance)+' | دارای خالص بدهی: '+f.debtorCount+' | دارای خالص بستانکاری: '+f.creditorCount;
-   const cash=document.createElement('p');cash.textContent='ورودی نقدی تأییدشده در بازه: '+formatToman(f.cashIn)+' | خروجی هزینه تأییدشده در بازه: '+formatToman(f.cashOut)+' | خالص گردش نقدی بازه: '+formatToman(f.cashMovement);
+   const cash=document.createElement('p');cash.textContent='ورودی نقدی: شارژهای تأییدشده '+formatToman(f.paymentCashIn)+' + سایر دریافت‌ها '+formatToman(f.otherCashIn)+' = '+formatToman(f.cashIn);
+   const cashOut=document.createElement('p');cashOut.textContent='خروجی نقدی: پرداخت هزینه‌ها '+formatToman(f.expenseCashOut)+' + سایر پرداخت‌ها '+formatToman(f.otherCashOut)+' = '+formatToman(f.cashOut);
+   const movement=document.createElement('p');movement.textContent='خالص گردش نقدی بازه: '+formatToman(f.cashMovement);
    const balance=document.createElement('p');balance.textContent=f.cashBalance===null?'موجودی واقعی صندوق: برای این تاریخ موجودی افتتاحیه ثبت نشده است.':'موجودی واقعی تا '+data.to+': '+formatToman(f.cashBalance)+' (موجودی افتتاحیه '+formatToman(f.cashOpeningBalance)+' در تاریخ '+f.cashOpeningDate+')';
-   card.append(name,info,net,cash,balance);fundsBox.append(card);
+   card.append(name,info,net,cash,cashOut,movement,balance);fundsBox.append(card);
   });
   const heading=document.createElement('h3');heading.textContent='ریز وضعیت مالی اشخاص به تفکیک واحد';accountsBox.append(heading);
   (data.accounts||[]).forEach(a=>{
@@ -480,6 +507,19 @@ async function loadFinancialReport(){
 }
 $('v2ReportLoad').addEventListener('click',loadFinancialReport);
 $('v2ReportFund').addEventListener('change',loadFinancialReport);
+$('v2CashRefresh').addEventListener('click',loadCashTransactions);
+$('v2CashSubmit').addEventListener('click',async()=>{
+ const status=$('v2CashStatus'),rawAmount=$('v2CashAmount').value.trim(),amount=Number(rawAmount),title=$('v2CashTitle').value.trim();
+ const occurredRaw=$('v2CashDate').value,occurredAt=occurredRaw?new Date(occurredRaw).toISOString():undefined;
+ if(!title||title.length<3||rawAmount===''||!Number.isSafeInteger(amount)||amount<=0){status.textContent='شرح و مبلغ معتبر وارد کنید.';return;}
+ if(!confirm('این گردش متفرقه برای بررسی رئیس ثبت شود؟'))return;
+ status.textContent='در حال ثبت…';
+ try{
+  await request('/api/v2/admin/cash-transactions',{method:'POST',body:{fundCode:$('v2CashFund').value,direction:$('v2CashDirection').value,title,amount,method:$('v2CashMethod').value,occurredAt}});
+  status.textContent='گردش ثبت شد و در انتظار تأیید رئیس است.';
+  $('v2CashTitle').value='';$('v2CashAmount').value='';await loadCashTransactions();
+ }catch(e){status.textContent=e.message;}
+});
 $('v2OpeningSubmit').addEventListener('click',async()=>{
  const status=$('v2OpeningStatus');
  const fundCode=$('v2OpeningFund').value,rawAmount=$('v2OpeningAmount').value.trim(),amount=Number(rawAmount),effectiveFrom=$('v2OpeningDate').value;
