@@ -99,7 +99,8 @@ export async function handleAdminV2(request, env, url) {
     const body = await readJson(request, 2048);
     const fundCode = body.fundCode, amount = Number(body.amount);
     const effectiveFrom = typeof body.effectiveFrom === 'string' ? body.effectiveFrom : '';
-    if (!['monthly','owner'].includes(fundCode) || !Number.isSafeInteger(amount) || amount < 0 ||
+    if (!['monthly','owner'].includes(fundCode) || body.amount === '' || body.amount === null ||
+        body.amount === undefined || !Number.isSafeInteger(amount) || amount < 0 ||
         amount > 100000000000 || !/^\d{4}-\d{2}-\d{2}$/.test(effectiveFrom) ||
         !Number.isFinite(Date.parse(effectiveFrom + 'T00:00:00Z')) ||
         new Date(effectiveFrom + 'T00:00:00Z').toISOString().slice(0,10) !== effectiveFrom) {
