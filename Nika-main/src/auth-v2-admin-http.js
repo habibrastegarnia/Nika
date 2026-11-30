@@ -123,10 +123,15 @@ export async function handleAdminV2(request, env, url) {
     if(!['monthly','owner'].includes(fundCode)||!Number.isSafeInteger(amount)||amount<=0||amount>100000000000||!['cash','card','transfer','other'].includes(method)||!Number.isFinite(Date.parse(paidAt))) throw err(400,'INVALID_PAYMENT','مبلغ یا مشخصات پرداخت معتبر نیست');
     const fund=await env.DB_V2.prepare("SELECT id,liable_relation FROM funds WHERE code=? AND is_active=1").bind(fundCode).first();
     if(!fund) throw err(404,'FUND_NOT_FOUND','صندوق پیدا نشد');
-    const member=await env.DB_V2.prepare("SELECT 1 AS ok FROM unit_memberships WHERE user_id=? AND relation=? AND valid_to IS NULL LIMIT 1").bind(user.id,fund.liable_relation).first();
-    if(!member) throw err(403,'PAYMENT_RELATION_REQUIRED','عضویت فعال متناسب با نوع پرداخت لازم است');
+    const member=await env.DB_V2.prepare(`
+      SELECT m.unit_id FROM unit_memberships m JOIN units u ON u.id=m.unit_id
+      WHERE m.user_id=? AND m.relation=? AND u.code=?
+        AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>=?)
+      ORDER BY m.valid_from DESC LIMIT 1
+    `).bind(user.id,fund.liable_relation,user.username,paidAt,paidAt).first();
+    if(!member) throw err(403,'PAYMENT_RELATION_REQUIRED','برای این واحد عضویت معتبر متناسب با نوع پرداخت پیدا نشد');
     const now=new Date().toISOString().replace(/\.\d{3}Z$/,'Z');
-    const result=await env.DB_V2.prepare("INSERT INTO payments(fund_id,payer_user_id,amount,method,paid_at,status,recorded_by,created_at) VALUES(?,?,?,?,?,'recorded',?,?)").bind(fund.id,user.id,amount,method,paidAt,user.id,now).run();
+    const result=await env.DB_V2.prepare("INSERT INTO payments(fund_id,payer_user_id,unit_id,amount,method,paid_at,status,recorded_by,created_at) VALUES(?,?,?,?,?,?,'recorded',?,?)").bind(fund.id,user.id,member.unit_id,amount,method,paidAt,user.id,now).run();
     return reply({ok:true,payment:{id:result.meta.last_row_id,fundCode,amount,method,paidAt,status:'recorded'}},201);
   }
   if(request.method==='GET' && url.pathname==='/api/v2/payments/me'){
