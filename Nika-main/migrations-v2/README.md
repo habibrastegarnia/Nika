@@ -83,3 +83,12 @@ The legacy application uses `Nika-main/migrations`. The fresh v2 schema lives in
 - `PATCH /api/v2/admin/units/{unitCode}` updates only the unit's area and active/inactive status; unit codes and floor layout remain fixed.
 - These endpoints are chair-only and use `DB_V2` exclusively. No legacy database fallback is permitted.
 - Migration 0012 seeds the building profile as «نیکا», mixed-use, 8 floors × 4 units. Address and notes can be completed in the preview panel.
+
+
+## Monthly and ownership charge issuance
+
+- `GET /api/v2/admin/charges/preview?fundCode=monthly|owner&period=YYYY-MM` previews the applicable rate, eligible units, missing full-period memberships, previously issued units and total amount.
+- `POST /api/v2/admin/charges/issue` issues one charge per active eligible unit. The rate effective on the first day of the selected month is used.
+- Monthly charges are assigned to residents; ownership charges to owners. A membership must cover the entire calendar month. Units without a qualifying member are skipped and listed in preview.
+- Each liability belongs to the person responsible for that period and creates an append-only debit ledger entry. Replacing a member does not transfer historical liabilities.
+- Unique unit/fund/month charge keys prevent duplicate issuance. Endpoints are chair-only and use `DB_V2` exclusively. Payment recording and verification remain separate.
