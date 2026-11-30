@@ -64,7 +64,7 @@ function normalizeMember(member) {
 }
 
 export async function handleAdminV2(request, env, url) {
-  if (!url.pathname.startsWith('/api/v2/admin/') && !['/api/v2/payments','/api/v2/payments/me','/api/v2/requests','/api/v2/messages','/api/v2/notices','/api/v2/rules','/api/v2/resolutions'].includes(url.pathname)) return null;
+  if (!url.pathname.startsWith('/api/v2/admin/') && !['/api/v2/payments','/api/v2/payments/me','/api/v2/requests','/api/v2/messages','/api/v2/notices','/api/v2/rules','/api/v2/resolutions','/api/v2/message-recipients'].includes(url.pathname)) return null;
   if (!env.DB_V2) throw err(503, 'V2_DATABASE_NOT_CONFIGURED', 'پایگاه داده مستقل نسخه آزمایشی هنوز متصل نشده است');
   if (!['GET', 'HEAD'].includes(request.method)) {
     if (request.headers.get('Origin') !== url.origin || request.headers.get('X-Nika-Client') !== '1') {
@@ -969,6 +969,15 @@ export async function handleAdminV2(request, env, url) {
     return reply({ok:true,requestId:id});
   }
 
+  if(url.pathname==='/api/v2/message-recipients'&&request.method==='GET'){
+    const rows=await env.DB_V2.prepare(`SELECT DISTINCT u.id,u.full_name,
+      CASE WHEN EXISTS(SELECT 1 FROM chair_tenures c WHERE c.user_id=u.id AND c.ended_at IS NULL) THEN 'chair'
+      ELSE (SELECT r.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id AND ur.revoked_at IS NULL AND r.code IN ('board_member','exec_manager','finance_manager') ORDER BY CASE r.code WHEN 'board_member' THEN 1 WHEN 'exec_manager' THEN 2 ELSE 3 END LIMIT 1) END AS role_code
+      FROM users u WHERE u.status='active' AND (EXISTS(SELECT 1 FROM chair_tenures c WHERE c.user_id=u.id AND c.ended_at IS NULL)
+      OR EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id AND ur.revoked_at IS NULL AND r.code IN ('board_member','exec_manager','finance_manager')))
+      ORDER BY role_code,u.full_name`).all();
+    return reply({ok:true,recipients:rows.results||[]});
+  }
   if(url.pathname==='/api/v2/messages'&&request.method==='POST'){
     const body=await readJson(request,4096),recipientId=Number(body.recipientId),message=typeof body.body==='string'?body.body.trim():'';
     if(!Number.isSafeInteger(recipientId)||recipientId<=0||message.length<1||message.length>3000)throw err(400,'INVALID_MESSAGE','گیرنده یا متن پیام معتبر نیست');
