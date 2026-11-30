@@ -15,10 +15,11 @@ These migrations define a fresh, isolated v2 schema. They are not an upgrade pat
 9. `0009_comms.sql` — requests, notices, messages and notifications
 10. `0010_audit_backup.sql` — append-only audit log and backup run records
 11. `0011_operational_workflows.sql` — login throttling, official calendar cache, building events, manager delegation, expense request review history/files, rules and board resolutions
+12. `0012_building_settings.sql` — editable building profile; canonical 32 units remain seeded by migration 0003
 
 ## Isolation rules
 
-- Apply migrations 0001–0011 only to a newly provisioned, dedicated v2 staging D1 database.
+- Apply migrations 0001–0012 only to a newly provisioned, dedicated v2 staging D1 database.
 - Never apply them to `nika-db` (production) or `nika-staging` (the pre-existing legacy preview database).
 - The repository already has a Cloudflare Preview Worker and the legacy `nika-staging` database. The Preview was previously deployed and its 19 legacy migrations were applied there. That does **not** mean the v2 schema has been installed.
 - The production deployment workflow is restricted to the `main` branch. Staging pushes do not deploy production.
@@ -65,3 +66,12 @@ Until those steps are complete, the v2 login page is a code-level preview only, 
 ## Keep migration histories separate
 
 The legacy application uses `Nika-main/migrations`. The fresh v2 schema lives in `Nika-main/migrations-v2`. Never mix these directories or run the v2 files through the legacy migration workflow.
+
+
+## Building profile and units
+
+- `GET /api/v2/admin/building` and `PUT /api/v2/admin/building` read/update the singleton building profile.
+- `GET /api/v2/admin/units` lists the canonical 32 units, current owner/resident names, occupancy count, area and status.
+- `PATCH /api/v2/admin/units/{unitCode}` updates only the unit's area and active/inactive status; unit codes and floor layout remain fixed.
+- These endpoints are chair-only and use `DB_V2` exclusively. No legacy database fallback is permitted.
+- Migration 0012 seeds the building profile as «نیکا», mixed-use, 8 floors × 4 units. Address and notes can be completed in the preview panel.
