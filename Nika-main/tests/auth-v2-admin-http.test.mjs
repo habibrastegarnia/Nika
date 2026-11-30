@@ -563,6 +563,13 @@ test('v2 resident requests, private messages, moderated noticeboard, rules and r
   assert.equal(sent.status,201);const messageId=(await sent.json()).message.id;
   const inbox=await handleAdminV2(request('/api/v2/messages?box=inbox',{cookie:chair}),env,new URL('https://preview.example/api/v2/messages?box=inbox'));
   assert.equal((await inbox.json()).messages.length,1);
+  const managerReply=await handleAdminV2(request('/api/v2/messages',{method:'POST',cookie:chair,body:{recipientId:residentId,body:'پیام مدیریت به ساکن'}}),env,url('/api/v2/messages'));
+  assert.equal(managerReply.status,201);
+  const residentInbox=await handleAdminV2(request('/api/v2/messages?box=inbox',{cookie:resident}),env,new URL('https://preview.example/api/v2/messages?box=inbox'));
+  const residentMessages=(await residentInbox.json()).messages;
+  assert.ok(residentMessages.some(x=>x.body==='پیام مدیریت به ساکن'));
+  const readMessage=await DB_V2.prepare("SELECT read_at FROM messages WHERE sender_id=? AND recipient_id=? AND body='پیام مدیریت به ساکن'").bind(chairId,residentId).first();
+  assert.ok(readMessage.read_at);
   await handleAdminV2(request('/api/v2/admin/messages/'+messageId+'/board-approve',{method:'POST',cookie:chair,body:{}}),env,url('/api/v2/admin/messages/'+messageId+'/board-approve'));
   const notices=await handleAdminV2(request('/api/v2/notices',{cookie:resident}),env,url('/api/v2/notices'));
   assert.ok((await notices.json()).notices.some(x=>x.source==='message'));
