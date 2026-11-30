@@ -99,3 +99,20 @@ test('v2 HTTP profile endpoint updates only the authenticated account', async ()
   } finally { DB_V2.raw.close(); }
 });
 
+
+test('v2 HTTP password endpoint reports an incorrect current password as 401', async () => {
+  const DB_V2 = await database();
+  try {
+    const env = { DB_V2 };
+    const login = await handleAuthV2(request('/api/v2/auth/login', {
+      method: 'POST', body: { username: '101', password: '09120000001' }
+    }), env, new URL('https://preview.example/api/v2/auth/login'));
+    const token = login.headers.get('Set-Cookie').match(/nika_v2_session=([^;]+)/)[1];
+    await assert.rejects(() => handleAuthV2(request('/api/v2/auth/password', {
+      method: 'POST', cookie: `nika_v2_session=${token}`,
+      body: { currentPassword: 'wrong-password', newPassword: 'new-password-123' }
+    }), env, new URL('https://preview.example/api/v2/auth/password')),
+    { status: 401, code: 'CURRENT_PASSWORD_INCORRECT' });
+  } finally { DB_V2.raw.close(); }
+});
+
