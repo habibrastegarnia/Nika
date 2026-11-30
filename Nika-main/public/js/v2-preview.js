@@ -1,6 +1,7 @@
 // رابط مستقل ورود و راه‌اندازی اولیه نسخه ۲؛ بدون fallback به API قدیمی
 const $ = id => document.getElementById(id);
 const form = $('v2Login'), status = $('v2Config'), errorBox = $('v2Error');
+let activeUser = null;
 async function request(url, options = {}) {
   let response;
   try {
@@ -21,6 +22,7 @@ async function request(url, options = {}) {
 }
 const call = (path, options = {}) => request('/api/v2/auth' + path, options);
 function showSession(user) {
+  activeUser = user;
   form.classList.add('v2-hide');
   $('v2Session').classList.remove('v2-hide');
   $('v2Logout').classList.remove('v2-hide');
@@ -48,6 +50,7 @@ function showSession(user) {
   if (isChair) loadRoleUsers();
 }
 function showLogin(message = '') {
+  activeUser = null;
   $('v2PaymentsPanel').classList.add('v2-hide');$('v2PaymentReviewPanel').classList.add('v2-hide');
   $('v2Session').classList.add('v2-hide');
   $('v2Logout').classList.add('v2-hide');
@@ -394,4 +397,4 @@ async function loadPendingPayments(){const o=$('v2PaymentPending');o.textContent
 $('v2PaymentRefresh').addEventListener('click',loadPendingPayments);
 
 $('v2ExpenseSubmit').addEventListener('click',async()=>{const b=$('v2ExpenseSubmit'),o=$('v2ExpenseStatus'),amount=Number($('v2ExpenseAmount').value),title=$('v2ExpenseTitle').value.trim();if(!title||!Number.isSafeInteger(amount)||amount<=0){o.textContent='شرح و مبلغ معتبر وارد کنید.';return;}b.disabled=true;try{const d=await request('/api/v2/admin/expenses',{method:'POST',body:{fundCode:$('v2ExpenseFund').value,title,amount,splitMethod:$('v2ExpenseSplit').value}});o.textContent='هزینه شماره '+d.expense.id+' ثبت شد و در انتظار تأیید رئیس است.';$('v2ExpenseTitle').value='';$('v2ExpenseAmount').value='';await loadExpenses();}catch(e){o.textContent=e.message;}finally{b.disabled=false;}});
-async function loadExpenses(){const o=$('v2ExpenseList');o.textContent='در حال دریافت هزینه‌ها…';try{const d=await request('/api/v2/admin/expenses');o.replaceChildren();if(!d.expenses.length){o.textContent='هزینه‌ای ثبت نشده است.';return;}d.expenses.forEach(x=>{const row=document.createElement('div'),label=document.createElement('span');label.textContent='#'+x.id+' '+x.title+' — '+formatToman(x.total_amount)+' — '+x.status;row.append(label);if(x.status==='pending_approval'&&(currentUser?.roles||[]).includes('chair')){const b=document.createElement('button');b.type='button';b.className='v2-btn';b.textContent='تأیید';b.addEventListener('click',async()=>{if(!confirm('هزینه «'+x.title+'» تأیید شود؟'))return;try{await request('/api/v2/admin/expenses/'+x.id+'/approve',{method:'POST',body:{}});await loadExpenses();}catch(e){label.textContent+=' — '+e.message;}});row.append(b);}o.append(row);});}catch(e){o.textContent=e.message;}}
+async function loadExpenses(){const o=$('v2ExpenseList');o.textContent='در حال دریافت هزینه‌ها…';try{const d=await request('/api/v2/admin/expenses');o.replaceChildren();if(!d.expenses.length){o.textContent='هزینه‌ای ثبت نشده است.';return;}d.expenses.forEach(x=>{const row=document.createElement('div'),label=document.createElement('span');label.textContent='#'+x.id+' '+x.title+' — '+formatToman(x.total_amount)+' — '+x.status;row.append(label);if(x.status==='pending_approval'&&(activeUser?.roles||[]).includes('chair')){const b=document.createElement('button');b.type='button';b.className='v2-btn';b.textContent='تأیید';b.addEventListener('click',async()=>{if(!confirm('هزینه «'+x.title+'» تأیید شود؟'))return;try{await request('/api/v2/admin/expenses/'+x.id+'/approve',{method:'POST',body:{}});await loadExpenses();}catch(e){label.textContent+=' — '+e.message;}});row.append(b);}o.append(row);});}catch(e){o.textContent=e.message;}}
