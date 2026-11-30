@@ -12,6 +12,7 @@ import './content.js';
 import './registration.js';
 import { runReminders } from './reminders.js';
 import { syncOfficialCalendar } from './calendar.js';
+import { handleAuthV2 } from './auth-v2-http.js';
 
 const ALLOWED_WHILE_FORCED = ['/api/me', '/api/password', '/api/logout'];
 
@@ -92,6 +93,8 @@ export default {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     try {
+      const v2Response = await handleAuthV2(request, env, url);
+      if (v2Response) return v2Response;
       return await handle(request, env, url);
     } catch (e) {
       if (e instanceof ApiError) return reply({ error: e.code, message: e.message }, e.status);
