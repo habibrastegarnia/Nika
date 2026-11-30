@@ -32,6 +32,22 @@ body{background:#f3f5f8;font-family:inherit}.v2-preview{max-width:460px;margin:8
 <p id="v2BulkStatus" class="v2-error" role="status"></p>
 <button id="v2BulkSubmit" class="v2-btn" type="button">بررسی و ثبت کاربران</button>
 </details>
+<details id="v2RolesPanel" class="v2-setup v2-hide">
+<summary>مدیریت نقش‌های کاربران</summary>
+<p class="v2-muted">کاربر را انتخاب کنید و نقش مدیریتی را به او اختصاص دهید یا نقش فعالش را لغو کنید. این بخش فقط در اختیار رئیس فعلی هیئت‌مدیره است.</p>
+<label for="v2RoleUser">انتخاب کاربر</label><select id="v2RoleUser" class="v2-field"><option value="">ابتدا فهرست را دریافت کنید</option></select>
+<p id="v2RoleCurrent" class="v2-muted"></p>
+<label for="v2RoleChoice">نقش مدیریتی</label><select id="v2RoleChoice" class="v2-field">
+<option value="board_member">عضو هیئت‌مدیره</option>
+<option value="exec_manager">مدیر اجرایی</option>
+<option value="finance_manager">مدیر مالی</option>
+<option value="janitor">سرایدار</option>
+</select>
+<button id="v2RoleAssign" class="v2-btn" type="button">واگذاری نقش</button>
+<button id="v2RoleRevoke" class="v2-btn" type="button" style="margin-top:8px;background:#475467">لغو نقش انتخاب‌شده</button>
+<button id="v2RoleRefresh" class="v2-btn" type="button" style="margin-top:8px;background:#667085">به‌روزرسانی فهرست کاربران</button>
+<p id="v2RoleStatus" class="v2-error" role="status"></p>
+</details>
 <details class="v2-setup">
 <summary>راه‌اندازی نخستین رئیس هیئت‌مدیره</summary>
 <p class="v2-muted">این مرحله فقط یک‌بار و پس از اتصال دیتابیس مستقل انجام می‌شود. کلید راه‌اندازی را از تنظیمات محرمانه Worker آزمایشی دریافت کنید.</p>
