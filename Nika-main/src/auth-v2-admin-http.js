@@ -378,9 +378,9 @@ export async function handleAdminV2(request, env, url) {
 
   if(url.pathname==='/api/v2/admin/expenses' && request.method==='GET'){
     if(!(user.roles||[]).some(x=>['chair','finance_manager'].includes(x)))throw err(403,'FINANCE_ROLE_REQUIRED','دسترسی مالی لازم است');
-    const rows=await env.DB_V2.prepare("SELECT e.id,e.title,e.total_amount,e.split_method,e.status,e.created_at,f.code AS fund_code,u.full_name AS creator_name,
+    const rows=await env.DB_V2.prepare(`SELECT e.id,e.title,e.total_amount,e.split_method,e.status,e.created_at,f.code AS fund_code,u.full_name AS creator_name,
       COALESCE((SELECT SUM(d.amount) FROM expense_disbursements d WHERE d.expense_id=e.id AND d.status='verified'),0) AS disbursed_amount
-      FROM expenses e JOIN funds f ON f.id=e.fund_id JOIN users u ON u.id=e.created_by ORDER BY e.id DESC LIMIT 100").bind().all();
+      FROM expenses e JOIN funds f ON f.id=e.fund_id JOIN users u ON u.id=e.created_by ORDER BY e.id DESC LIMIT 100`).bind().all();
     return reply({ok:true,expenses:rows.results||[]});
   }
   if(url.pathname==='/api/v2/admin/expenses' && request.method==='POST'){
