@@ -80,8 +80,7 @@ test('v2 admin bootstrap creates first chair atomically; bulk enrollment and rol
     // Exercise chair succession through the HTTP route, then replace a different
     // current member and verify the former account and membership history remain.
     const successor = await DB_V2.prepare("SELECT id FROM users WHERE phone=?").bind('09120000003').first();
-    await DB_V2.prepare('UPDATE chair_tenures SET started_at=? WHERE user_id=? AND ended_at IS NULL')
-      .bind(new Date((now - 60) * 1000).toISOString().slice(0, 19) + 'Z', (await DB_V2.prepare("SELECT id FROM users WHERE phone=?").bind('09120000001').first()).id).run();
+    await new Promise(r => setTimeout(r, 1100));
     const transferPath = '/api/v2/admin/chair/transfer';
     const transfer = await handleAdminV2(request(transferPath, {
       method: 'POST', cookie, body: { successorUserId: successor.id }
