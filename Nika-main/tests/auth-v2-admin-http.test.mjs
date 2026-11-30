@@ -125,6 +125,25 @@ test('v2 admin bootstrap creates first chair atomically; bulk enrollment and rol
     const replacement = await DB_V2.prepare("SELECT id FROM users WHERE phone=?").bind('09120000005').first();
     assert.ok(replacement);
 
+    // A future-dated replacement must not remove the former member's role or
+    // allow the incoming member to sign in before the effective timestamp.
+    const futureAt = new Date((now + 180) * 1000).toISOString().slice(0, 19) + 'Z';
+    const futureReplace = await handleAdminV2(request(replacePath, {
+      method: 'POST', cookie: newChairCookie,
+      body: { unitCode: '101', relation: 'owner', fullName: 'مالک آینده', mobile: '09120000006',
+        effectiveAt: futureAt }
+    }), env, url(replacePath));
+    assert.equal(futureReplace.status, 201);
+    const formerChairLogin = await handleAuthV2(request(loginPath, {
+      method: 'POST', body: { username: '101', password: '09120000001' }
+    }), env, url(loginPath));
+    assert.equal(formerChairLogin.status, 200);
+    assert.ok((await formerChairLogin.json()).user.roles.includes('owner'));
+    const earlyIncomingLogin = await handleAuthV2(request(loginPath, {
+      method: 'POST', body: { username: '101', password: '09120000006' }
+    }), env, url(loginPath));
+    assert.equal(earlyIncomingLogin.status, 401);
+
   } finally { DB_V2.raw.close(); }
 });
 

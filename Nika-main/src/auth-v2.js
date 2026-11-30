@@ -16,7 +16,8 @@ export async function loadUserV2(db, userId, nowSeconds = Math.floor(Date.now() 
 
   const [assigned, chair, membership, delegations] = await Promise.all([
     db.prepare(`SELECT r.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id
-      WHERE ur.user_id=? AND ur.revoked_at IS NULL ORDER BY r.code`).bind(userId).all(),
+      WHERE ur.user_id=? AND ur.granted_at<=? AND (ur.revoked_at IS NULL OR ur.revoked_at>?)
+      ORDER BY r.code`).bind(userId, now, now).all(),
     db.prepare('SELECT id FROM chair_tenures WHERE user_id=? AND ended_at IS NULL AND started_at<=?')
       .bind(userId, now).first(),
     db.prepare(`SELECT u.id AS unit_id,u.code AS unit_code,m.relation,m.valid_from,m.valid_to
