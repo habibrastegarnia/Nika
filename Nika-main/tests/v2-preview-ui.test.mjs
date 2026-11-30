@@ -49,3 +49,15 @@ test('v2 preview exposes chair-only role management through isolated admin endpo
   assert.match(js, /method: revoke \? 'DELETE' : 'POST'/);
   assert.match(js, /includes\('chair'\)/);
 });
+
+test('v2 preview exposes chair transfer and member replacement controls', () => {
+  assert.match(html, /v2ChairTransferPanel/);
+  assert.match(html, /v2Successor/);
+  assert.match(html, /v2ReplacePanel/);
+  assert.match(html, /v2ReplaceEffectiveAt/);
+  assert.match(js, /\/api\/v2\/admin\/chair\/transfer/);
+  assert.match(js, /successorUserId/);
+  assert.match(js, /\/api\/v2\/admin\/members\/replace/);
+  assert.match(js, /former_account_preserved/);
+  assert.match(js, /includes\('chair'\)/);
+});
