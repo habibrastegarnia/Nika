@@ -20,3 +20,12 @@ test('v2 preview client uses only isolated v2 auth endpoints', () => {
   assert.match(js, /V2_DATABASE_NOT_CONFIGURED/);
   assert.match(js, /X-Nika-Client/);
 });
+
+test('initial chair bootstrap form calls only the dedicated admin bootstrap route', () => {
+  assert.match(html, /v2BootstrapToken/);
+  assert.match(html, /v2ChairUnit/);
+  assert.match(js, /\/api\/v2\/admin\/bootstrap/);
+  assert.match(js, /X-Nika-Bootstrap/);
+  assert.match(js, /v2ChairRelation/);
+  assert.match(js, /v2ChairMobile/);
+});
