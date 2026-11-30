@@ -287,3 +287,52 @@ export async function assignManagementRoleV2(db, input) {
 export async function revokeManagementRoleV2(db, input) {
   return changeManagementRoleV2(db, { ...input, revoke: true });
 }
+
+
+// Complete a chair succession as one D1 batch. The database triggers close
+// the previous tenure; the final statement opens the successor's tenure.
+export async function transferChairV2(db, {
+  actorUserId, successorUserId, nowSeconds = Math.floor(Date.now() / 1000)
+}) {
+  if (!Number.isSafeInteger(actorUserId) || actorUserId < 1 ||
+      !Number.isSafeInteger(successorUserId) || successorUserId < 1 ||
+      actorUserId === successorUserId || !Number.isSafeInteger(nowSeconds)) {
+    throw new TypeError('INVALID_CHAIR_TRANSFER');
+  }
+  const now = ISO(nowSeconds);
+  const statements = [
+    db.prepare(`INSERT INTO chair_transfers
+      (kind,from_tenure_id,from_user_id,to_user_id,status,requested_by,requested_at)
+      SELECT 'succession',t.id,t.user_id,?,'pending',?,?
+      FROM chair_tenures t
+      WHERE t.user_id=? AND t.ended_at IS NULL AND t.started_at<=?
+        AND EXISTS(SELECT 1 FROM users u WHERE u.id=? AND u.status='active')
+        AND EXISTS(SELECT 1 FROM unit_memberships m WHERE m.user_id=?
+          AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>?))
+        AND EXISTS(SELECT 1 FROM chair_tenures c WHERE c.user_id=?
+          AND c.ended_at IS NULL AND c.started_at<=?)`)
+      .bind(successorUserId, actorUserId, now, actorUserId, now,
+        successorUserId, successorUserId, now, now, actorUserId, now),
+    db.prepare(`UPDATE chair_transfers SET status='completed',completed_at=?
+      WHERE id=(SELECT id FROM chair_transfers WHERE kind='succession'
+        AND status='pending' AND requested_by=? AND to_user_id=?
+        ORDER BY id DESC LIMIT 1)`)
+      .bind(now, actorUserId, successorUserId),
+    db.prepare(`INSERT INTO chair_tenures(user_id,started_at,granted_by_transfer_id)
+      SELECT to_user_id,completed_at,id FROM chair_transfers
+      WHERE id=(SELECT MAX(id) FROM chair_transfers WHERE kind='succession'
+        AND status='completed' AND requested_by=? AND to_user_id=? AND completed_at=?)`)
+      .bind(actorUserId, successorUserId, now)
+  ];
+  const results = await db.batch(statements);
+  if (!results?.[0]?.meta?.changes || !results?.[1]?.meta?.changes ||
+      !results?.[2]?.meta?.changes) {
+    throw new Error('CHAIR_TRANSFER_NOT_COMPLETED');
+  }
+  return {
+    from_user_id: actorUserId,
+    to_user_id: successorUserId,
+    started_at: now,
+    completed: true
+  };
+}
