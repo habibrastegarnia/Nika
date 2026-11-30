@@ -81,3 +81,8 @@ test('v2 preview includes monthly and ownership charge issuance controls',()=>{
 test('v2 preview includes personal payment and finance review controls',()=>{assert.match(html,/v2PaymentsPanel/);assert.match(html,/v2PaymentReviewPanel/);assert.match(js,/\/api\/v2\/payments/);assert.match(js,/loadPendingPayments/);});
 
 test('v2 preview includes expense creation and approval panel',()=>{assert.match(html,/v2ExpensesPanel/);assert.match(js,/\/api\/v2\/admin\/expenses/);assert.match(js,/\/api\/v2\/admin\/expenses\//);});
+
+test('v2 preview provides chair-only opening cash balance entry and displays actual fund balance',()=>{
+ assert.match(html,/v2OpeningPanel/);assert.match(html,/v2OpeningAmount/);assert.match(html,/v2OpeningDate/);
+ assert.match(js,/fund-opening-balances/);assert.match(js,/cashBalance/);assert.match(js,/v2OpeningPanel/);
+});
