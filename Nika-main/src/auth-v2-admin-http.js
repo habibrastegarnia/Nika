@@ -64,7 +64,7 @@ function normalizeMember(member) {
 }
 
 export async function handleAdminV2(request, env, url) {
-  if (!url.pathname.startsWith('/api/v2/admin/') && !['/api/v2/payments','/api/v2/payments/me','/api/v2/requests','/api/v2/messages','/api/v2/notices','/api/v2/rules','/api/v2/resolutions','/api/v2/message-recipients'].includes(url.pathname)) return null;
+  if (!url.pathname.startsWith('/api/v2/admin/') && !url.pathname.startsWith('/api/v2/resolutions/') && !['/api/v2/payments','/api/v2/payments/me','/api/v2/requests','/api/v2/messages','/api/v2/notices','/api/v2/rules','/api/v2/resolutions','/api/v2/message-recipients'].includes(url.pathname)) return null;
   if (!env.DB_V2) throw err(503, 'V2_DATABASE_NOT_CONFIGURED', 'پایگاه داده مستقل نسخه آزمایشی هنوز متصل نشده است');
   if (!['GET', 'HEAD'].includes(request.method)) {
     if (request.headers.get('Origin') !== url.origin || request.headers.get('X-Nika-Client') !== '1') {
