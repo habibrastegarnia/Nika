@@ -289,5 +289,41 @@ class SchemaV2Tests(unittest.TestCase):
               VALUES('succession',999,1,2,'pending',1,?)""", (requested_at,))
 
 
+    def test_fund_opening_balances_are_per_fund_unique_and_immutable(self):
+        monthly_id = self.db.execute(
+            "SELECT id FROM funds WHERE code='monthly'"
+        ).fetchone()[0]
+        owner_id = self.db.execute(
+            "SELECT id FROM funds WHERE code='owner'"
+        ).fetchone()[0]
+        self.db.execute("""INSERT INTO fund_cash_openings
+          (fund_id,amount,effective_from,created_by,created_at)
+          VALUES (?,2500000,'2026-01-01',3,'2026-01-01T00:00:00Z')""",
+          (monthly_id,))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("""INSERT INTO fund_cash_openings
+              (fund_id,amount,effective_from,created_by,created_at)
+              VALUES (?,3000000,'2026-02-01',3,'2026-02-01T00:00:00Z')""",
+              (monthly_id,))
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "FUND_OPENING_IMMUTABLE"):
+            self.db.execute(
+                "UPDATE fund_cash_openings SET amount=1 WHERE fund_id=?",
+                (monthly_id,)
+            )
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "FUND_OPENING_IMMUTABLE"):
+            self.db.execute(
+                "DELETE FROM fund_cash_openings WHERE fund_id=?",
+                (monthly_id,)
+            )
+        self.db.execute("""INSERT INTO fund_cash_openings
+          (fund_id,amount,effective_from,created_by,created_at)
+          VALUES (?,0,'2026-01-01',3,'2026-01-01T00:00:00Z')""",
+          (owner_id,))
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM fund_cash_openings").fetchone()[0],
+            2
+        )
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
