@@ -97,7 +97,7 @@ export async function handleAdminV2(request, env, url) {
     if (!(user.roles || []).includes('chair')) {
       throw err(403, 'CHAIR_REQUIRED', 'فقط رئیس فعلی هیئت‌مدیره مجاز است');
     }
-    const now = new Date().toISOString().replace(/\\.\\d{3}Z$/, 'Z');
+    const now = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
     const activeUsers = await env.DB_V2.prepare(
       "SELECT id,full_name,username,phone FROM users WHERE status='active' ORDER BY id"
     ).bind().all();
@@ -192,7 +192,7 @@ export async function handleAdminV2(request, env, url) {
         !['residential','commercial','mixed'].includes(buildingType) || notes.length > 1000) {
       throw err(400, 'INVALID_BUILDING_SETTINGS', 'اطلاعات ساختمان معتبر نیست');
     }
-    const now = new Date().toISOString().replace(/\\.\\d{3}Z$/, 'Z');
+    const now = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
     await env.DB_V2.prepare(`UPDATE building_settings SET building_name=?,address=?,building_type=?,notes=?,updated_by=?,updated_at=? WHERE id=1`)
       .bind(buildingName,address,buildingType,notes,user.id,now).run();
     const settings = await env.DB_V2.prepare('SELECT building_name,address,building_type,floors,units_per_floor,notes,updated_at FROM building_settings WHERE id=1').bind().first();
@@ -244,7 +244,7 @@ export async function handleAdminV2(request, env, url) {
     const amount = Number(body.amountPerUnit);
     const validFrom = typeof body.validFrom === 'string' ? body.validFrom : '';
     if (!['monthly','owner'].includes(code) || !Number.isSafeInteger(amount) || amount <= 0 ||
-        !/^\\d{4}-\\d{2}-\\d{2}$/.test(validFrom) ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(validFrom) ||
         !Number.isFinite(Date.parse(validFrom + 'T00:00:00Z')) ||
         new Date(validFrom + 'T00:00:00Z').toISOString().slice(0,10) !== validFrom) {
       throw err(400, 'INVALID_FUND_RATE', 'نوع صندوق، مبلغ یا تاریخ شروع معتبر نیست');
@@ -255,7 +255,7 @@ export async function handleAdminV2(request, env, url) {
     if (current && validFrom <= current.valid_from) {
       throw err(409, 'RATE_DATE_NOT_AFTER_CURRENT', 'تاریخ شروع نرخ جدید باید بعد از تاریخ شروع نرخ فعلی باشد');
     }
-    const now = new Date().toISOString().replace(/\\.\\d{3}Z$/, 'Z');
+    const now = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
     const statements = [];
     if (current) statements.push(env.DB_V2.prepare('UPDATE fund_rates SET valid_to=? WHERE id=?').bind(validFrom,current.id));
     statements.push(env.DB_V2.prepare(`INSERT INTO fund_rates(fund_id,amount_per_unit,valid_from,created_by,created_at)
