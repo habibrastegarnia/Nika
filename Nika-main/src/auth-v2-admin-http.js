@@ -107,8 +107,8 @@ export async function handleAdminV2(request, env, url) {
     return reply({ok:true,payment:{id:result.meta.last_row_id,fundCode,amount,method,paidAt,status:'recorded'}},201);
   }
   if(request.method==='GET' && url.pathname==='/api/v2/payments/me'){
-    const rows=await env.DB_V2.prepare("SELECT p.id,f.code AS fund_code,p.amount,p.method,p.paid_at,p.status,p.created_at,COALESCE((SELECT SUM(a.amount) FROM payment_allocations a WHERE a.payment_id=p.id),0) AS allocated_amount FROM payments p JOIN funds f ON f.id=p.fund_id WHERE p.payer_user_id=? ORDER BY p.id DESC LIMIT 100").bind(user.id).all();
-    const balances=await env.DB_V2.prepare("SELECT f.code AS fund_code,COALESCE((SELECT SUM(l.amount) FROM charge_liabilities l JOIN charges c ON c.id=l.charge_id WHERE l.user_id=? AND c.fund_id=f.id),0) AS billed,COALESCE((SELECT SUM(a.amount) FROM payment_allocations a JOIN payments p ON p.id=a.payment_id WHERE p.payer_user_id=? AND p.fund_id=f.id AND p.status='verified'),0) AS allocated FROM funds f WHERE f.code IN ('monthly','owner') ORDER BY f.code").bind(user.id,user.id).all();
+    const rows=await env.DB_V2.prepare("SELECT p.id,f.code AS fund_code,p.amount,p.method,p.paid_at,p.status,p.created_at,(COALESCE((SELECT SUM(a.amount) FROM payment_allocations a WHERE a.payment_id=p.id),0)+COALESCE((SELECT SUM(x.amount) FROM expense_payment_allocations x WHERE x.payment_id=p.id),0)) AS allocated_amount FROM payments p JOIN funds f ON f.id=p.fund_id WHERE p.payer_user_id=? ORDER BY p.id DESC LIMIT 100").bind(user.id).all();
+    const balances=await env.DB_V2.prepare("SELECT f.code AS fund_code,COALESCE((SELECT SUM(l.amount) FROM charge_liabilities l JOIN charges c ON c.id=l.charge_id WHERE l.user_id=? AND c.fund_id=f.id),0) AS billed,(COALESCE((SELECT SUM(a.amount) FROM payment_allocations a JOIN payments p ON p.id=a.payment_id WHERE p.payer_user_id=? AND p.fund_id=f.id AND p.status='verified'),0)+COALESCE((SELECT SUM(x.amount) FROM expense_payment_allocations x JOIN payments p ON p.id=x.payment_id WHERE p.payer_user_id=? AND p.fund_id=f.id AND p.status='verified'),0)) AS allocated FROM funds f WHERE f.code IN ('monthly','owner') ORDER BY f.code").bind(user.id,user.id,user.id).all();
     return reply({ok:true,payments:rows.results||[],balances:balances.results||[]});
   }
   if(request.method==='GET' && url.pathname==='/api/v2/admin/payments'){
@@ -128,12 +128,16 @@ export async function handleAdminV2(request, env, url) {
     const liabilities=await env.DB_V2.prepare("SELECT l.id,l.amount-COALESCE((SELECT SUM(a.amount) FROM payment_allocations a WHERE a.liability_id=l.id),0) AS outstanding FROM charge_liabilities l JOIN charges c ON c.id=l.charge_id WHERE l.user_id=? AND c.fund_id=? AND l.amount>COALESCE((SELECT SUM(a.amount) FROM payment_allocations a WHERE a.liability_id=l.id),0) ORDER BY c.period,l.id").bind(payment.payer_user_id,payment.fund_id).all();
     let remaining=payment.amount;const allocations=[];
     for(const l of liabilities.results||[]){if(remaining<=0)break;const amount=Math.min(remaining,l.outstanding);if(amount>0){allocations.push({id:l.id,amount});remaining-=amount;}}
+    const expenseLiabilities=await env.DB_V2.prepare("SELECT l.id,l.amount-COALESCE((SELECT SUM(a.amount) FROM expense_payment_allocations a WHERE a.expense_liability_id=l.id),0) AS outstanding FROM expense_liabilities l WHERE l.user_id=? AND l.fund_id=? AND l.amount>COALESCE((SELECT SUM(a.amount) FROM expense_payment_allocations a WHERE a.expense_liability_id=l.id),0) ORDER BY l.id").bind(payment.payer_user_id,payment.fund_id).all();
+    const expenseAllocations=[];
+    for(const l of expenseLiabilities.results||[]){if(remaining<=0)break;const amount=Math.min(remaining,l.outstanding);if(amount>0){expenseAllocations.push({id:l.id,amount});remaining-=amount;}}
     const now=new Date().toISOString().replace(/\.\d{3}Z$/,'Z'), statements=[];
     for(const x of allocations) statements.push(env.DB_V2.prepare("INSERT INTO payment_allocations(payment_id,liability_id,amount,created_at) VALUES(?,?,?,?)").bind(id,x.id,x.amount,now));
+    for(const x of expenseAllocations)statements.push(env.DB_V2.prepare("INSERT INTO expense_payment_allocations(payment_id,expense_liability_id,amount,created_at) VALUES(?,?,?,?)").bind(id,x.id,x.amount,now));
     statements.push(env.DB_V2.prepare("UPDATE payments SET status='verified',verified_by=?,verified_at=? WHERE id=? AND status='recorded'").bind(user.id,now,id));
     statements.push(env.DB_V2.prepare("INSERT INTO ledger_entries(fund_id,subject_type,subject_id,entry_type,amount,ref_type,ref_id,memo,created_by,created_at) VALUES(?,'user',?,'credit',?,'payment',?,?,?,?)").bind(payment.fund_id,payment.payer_user_id,payment.amount,id,'تأیید پرداخت شماره '+id,user.id,now));
     await env.DB_V2.batch(statements);
-    return reply({ok:true,paymentId:id,status:'verified',allocatedAmount:payment.amount-remaining,remainingCredit:remaining,allocations:allocations.length});
+    return reply({ok:true,paymentId:id,status:'verified',allocatedAmount:payment.amount-remaining,remainingCredit:remaining,allocations:allocations.length+expenseAllocations.length});
   }
   if(request.method==='POST'&&/^\/api\/v2\/admin\/payments\/\d+\/reject$/.test(url.pathname)){
     if(!(user.roles||[]).some(x=>['chair','finance_manager'].includes(x))) throw err(403,'FINANCE_ROLE_REQUIRED','دسترسی مدیر مالی یا رئیس لازم است');
