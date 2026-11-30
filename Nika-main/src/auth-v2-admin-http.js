@@ -98,25 +98,25 @@ export async function handleAdminV2(request, env, url) {
       WHERE user_id=? AND ended_at IS NULL AND started_at<=?`)
       .bind(user.id, new Date().toISOString().replace(/\\.\\d{3}Z$/, 'Z')).first();
     if (!chair) throw err(403, 'CHAIR_REQUIRED', 'فقط رئیس فعلی هیئت‌مدیره مجاز است');
+    const now = new Date().toISOString().replace(/\\.\\d{3}Z$/, 'Z');
     const rows = await env.DB_V2.prepare(`SELECT u.id,u.full_name,u.username,u.phone,
-      un.code AS unit_code,m.relation,
-      GROUP_CONCAT(DISTINCT r.code) AS role_codes
-      FROM users u
-      JOIN unit_memberships m ON m.user_id=u.id
+      un.code AS unit_code,m.relation
+      FROM users u JOIN unit_memberships m ON m.user_id=u.id
       JOIN units un ON un.id=m.unit_id
-      LEFT JOIN user_roles ur ON ur.user_id=u.id AND ur.revoked_at IS NULL
-      LEFT JOIN roles r ON r.id=ur.role_id
       WHERE u.status='active' AND m.valid_from<=?
         AND (m.valid_to IS NULL OR m.valid_to>?)
-      GROUP BY u.id,un.code,m.relation
-      ORDER BY un.code,m.relation,u.full_name`)
-      .bind(new Date().toISOString().replace(/\\.\\d{3}Z$/, 'Z'),
-        new Date().toISOString().replace(/\\.\\d{3}Z$/, 'Z')).all();
-    const users = (rows.results || []).map(row => ({
-      id: row.id, full_name: row.full_name, username: row.username, phone: row.phone,
-      unit_code: row.unit_code, relation: row.relation,
-      roles: [...new Set((row.role_codes || '').split(',').filter(Boolean))]
-    }));
+      ORDER BY un.code,m.relation,u.full_name`).bind(now, now).all();
+    const users = [];
+    for (const row of rows.results || []) {
+      const assigned = await env.DB_V2.prepare(`SELECT r.code FROM user_roles ur
+        JOIN roles r ON r.id=ur.role_id
+        WHERE ur.user_id=? AND ur.revoked_at IS NULL ORDER BY r.code`).bind(row.id).all();
+      users.push({
+        id: row.id, full_name: row.full_name, username: row.username, phone: row.phone,
+        unit_code: row.unit_code, relation: row.relation,
+        roles: (assigned.results || []).map(role => role.code)
+      });
+    }
     return reply({ ok: true, users });
   }
 
