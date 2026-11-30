@@ -449,7 +449,8 @@ export async function handleAdminV2(request, env, url) {
     if(!['monthly','owner'].includes(fundCode)||title.length<3||title.length>160||!Number.isSafeInteger(amount)||amount<=0||amount>100000000000||!['equal','area','headcount','custom'].includes(split))throw err(400,'INVALID_EXPENSE','مشخصات هزینه معتبر نیست');
     const fund=await env.DB_V2.prepare("SELECT id,liable_relation FROM funds WHERE code=? AND is_active=1").bind(fundCode).first();
     if(!fund)throw err(404,'FUND_NOT_FOUND','صندوق پیدا نشد');
-    const units=await env.DB_V2.prepare("SELECT u.id,u.code,u.area_sqm,m.user_id FROM units u JOIN unit_memberships m ON m.unit_id=u.id AND m.relation=? AND m.valid_to IS NULL WHERE u.status='active' ORDER BY u.code").bind(fund.liable_relation).all();
+    const now=new Date().toISOString().replace(/\.\d{3}Z$/,'Z');
+    const units=await env.DB_V2.prepare("SELECT u.id,u.code,u.area_sqm,m.user_id FROM units u JOIN unit_memberships m ON m.unit_id=u.id AND m.relation=? AND m.valid_from<=? AND m.valid_to IS NULL WHERE u.status='active' ORDER BY u.code").bind(fund.liable_relation,now).all();
     const eligible=units.results||[];
     if(!eligible.length)throw err(409,'NO_ELIGIBLE_UNITS','واحد واجد شرایط برای تقسیم هزینه وجود ندارد');
     let weights=eligible.map(x=>1);
@@ -463,7 +464,6 @@ export async function handleAdminV2(request, env, url) {
       const map=new Map(body.shares.map(x=>[String(x.unitCode),Number(x.amount)]));
       if(map.size!==eligible.length||eligible.some(x=>!Number.isSafeInteger(map.get(x.code))||map.get(x.code)<0)||eligible.some(x=>!map.has(x.code))||eligible.reduce((s,x)=>s+map.get(x.code),0)!==amount)throw err(400,'INVALID_CUSTOM_SHARES','جمع سهم‌های سفارشی باید دقیقاً برابر مبلغ هزینه باشد');
     }
-    const now=new Date().toISOString().replace(/\.\d{3}Z$/,'Z');
     let shares;
     if(split==='custom')shares=eligible.map(x=>({unitId:x.id,userId:x.user_id,amount:Number(body.shares.find(s=>String(s.unitCode)===x.code).amount)}));
     else{

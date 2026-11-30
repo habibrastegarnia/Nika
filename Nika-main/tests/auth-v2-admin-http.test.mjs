@@ -320,7 +320,8 @@ test('v2 expenses split equally, require independent chair approval, and create 
   const chairUserIdForIsolation=(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000001'").bind().first()).id;
   await handleAdminV2(request('/api/v2/admin/users/bulk',{method:'POST',cookie:chair,body:{members:[{unitCode:'101',relation:'resident',fullName:'ساکن',mobile:'09120000002'}]}}),env,url('/api/v2/admin/users/bulk'));
   await handleAdminV2(request('/api/v2/admin/users/bulk',{method:'POST',cookie:chair,body:{members:[{unitCode:'102',relation:'owner',fullName:'مالک دوم',mobile:'09120000003'},{unitCode:'102',relation:'resident',fullName:'ساکن دوم',mobile:'09120000004'}]}}),env,url('/api/v2/admin/users/bulk'));
-  const managerId=(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000003'").bind().first()).id;
+  await DB_V2.prepare("UPDATE unit_memberships SET valid_from='2099-01-01T00:00:00Z' WHERE user_id=(SELECT id FROM users WHERE phone='09120000004')").run();
+   const managerId=(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000003'").bind().first()).id;
   await handleAdminV2(request('/api/v2/admin/roles',{method:'POST',cookie:chair,body:{userId:managerId,roleCode:'finance_manager'}}),env,url('/api/v2/admin/roles'));
   const manager=await sign('09120000003','102');
   const create='/api/v2/admin/expenses';
@@ -331,8 +332,8 @@ test('v2 expenses split equally, require independent chair approval, and create 
   const approved=await handleAdminV2(request(approve,{method:'POST',cookie:chair,body:{}}),env,url(approve));
   assert.equal((await approved.json()).status,'approved');
   const rows=await DB_V2.prepare("SELECT l.amount,u.code FROM expense_liabilities l JOIN expense_shares s ON s.id=l.expense_share_id JOIN units u ON u.id=s.unit_id WHERE l.expense_id=? ORDER BY u.code").bind(id).all();
-  assert.equal(rows.results.reduce((s,x)=>s+x.amount,0),1001);assert.equal(rows.results.length,2);
-  const led=await DB_V2.prepare("SELECT COUNT(*) AS n FROM ledger_entries WHERE ref_type='expense_share' AND memo='سهم هزینه: تعمیر پمپ'").bind().first();assert.equal(led.n,2);
+  assert.equal(rows.results.reduce((s,x)=>s+x.amount,0),1001);assert.equal(rows.results.length,1);
+  const led=await DB_V2.prepare("SELECT COUNT(*) AS n FROM ledger_entries WHERE ref_type='expense_share' AND memo='سهم هزینه: تعمیر پمپ'").bind().first();assert.equal(led.n,1);
   const resident=await sign('09120000002'),pay='/api/v2/payments';
   const recorded=await handleAdminV2(request(pay,{method:'POST',cookie:resident,body:{fundCode:'monthly',amount:500,method:'transfer'}}),env,url(pay));
   const paymentId=(await recorded.json()).payment.id,verify='/api/v2/admin/payments/'+paymentId+'/verify';
