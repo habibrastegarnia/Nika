@@ -142,32 +142,32 @@ export async function handleAdminV2(request, env, url) {
     return reply({ok:true,payment:{id:result.meta.last_row_id,fundCode,amount,method,paidAt,status:'recorded'}},201);
   }
   if(request.method==='GET' && url.pathname==='/api/v2/payments/me'){
-    const rows=await env.DB_V2.prepare("SELECT p.id,f.code AS fund_code,p.amount,p.method,p.paid_at,p.status,p.created_at,(COALESCE((SELECT SUM(a.amount) FROM payment_allocations a WHERE a.payment_id=p.id),0)+COALESCE((SELECT SUM(x.amount) FROM expense_payment_allocations x WHERE x.payment_id=p.id),0)) AS allocated_amount FROM payments p JOIN funds f ON f.id=p.fund_id WHERE p.payer_user_id=? ORDER BY p.id DESC LIMIT 100").bind(user.id).all();
-    const balances=await env.DB_V2.prepare("SELECT f.code AS fund_code,(COALESCE((SELECT SUM(l.amount) FROM charge_liabilities l JOIN charges c ON c.id=l.charge_id WHERE l.user_id=? AND c.fund_id=f.id),0)+COALESCE((SELECT SUM(x.amount) FROM expense_liabilities x WHERE x.user_id=? AND x.fund_id=f.id),0)) AS billed,(COALESCE((SELECT SUM(a.amount) FROM payment_allocations a JOIN payments p ON p.id=a.payment_id WHERE p.payer_user_id=? AND p.fund_id=f.id AND p.status='verified'),0)+COALESCE((SELECT SUM(x.amount) FROM expense_payment_allocations x JOIN payments p ON p.id=x.payment_id WHERE p.payer_user_id=? AND p.fund_id=f.id AND p.status='verified'),0)) AS allocated,COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.payer_user_id=? AND p.fund_id=f.id AND p.status='verified'),0) AS paid FROM funds f WHERE f.code IN ('monthly','owner') ORDER BY f.code").bind(user.id,user.id,user.id,user.id,user.id).all();
+    const rows=await env.DB_V2.prepare("SELECT p.id,f.code AS fund_code,p.amount,p.method,p.paid_at,p.status,p.created_at,(COALESCE((SELECT SUM(a.amount) FROM payment_allocations a WHERE a.payment_id=p.id),0)+COALESCE((SELECT SUM(x.amount) FROM expense_payment_allocations x WHERE x.payment_id=p.id),0)) AS allocated_amount FROM payments p JOIN funds f ON f.id=p.fund_id WHERE p.payer_user_id=? AND p.unit_id=(SELECT id FROM units WHERE code=?) ORDER BY p.id DESC LIMIT 100").bind(user.id,user.username).all();
+    const balances=await env.DB_V2.prepare("SELECT f.code AS fund_code,(COALESCE((SELECT SUM(l.amount) FROM charge_liabilities l JOIN charges c ON c.id=l.charge_id WHERE l.user_id=? AND c.fund_id=f.id AND c.unit_id=(SELECT id FROM units WHERE code=?)),0)+COALESCE((SELECT SUM(x.amount) FROM expense_liabilities x JOIN expense_shares s ON s.id=x.expense_share_id WHERE x.user_id=? AND x.fund_id=f.id AND s.unit_id=(SELECT id FROM units WHERE code=?)),0)) AS billed,(COALESCE((SELECT SUM(a.amount) FROM payment_allocations a JOIN payments p ON p.id=a.payment_id WHERE p.payer_user_id=? AND p.unit_id=(SELECT id FROM units WHERE code=?) AND p.fund_id=f.id AND p.status='verified'),0)+COALESCE((SELECT SUM(x.amount) FROM expense_payment_allocations x JOIN payments p ON p.id=x.payment_id WHERE p.payer_user_id=? AND p.unit_id=(SELECT id FROM units WHERE code=?) AND p.fund_id=f.id AND p.status='verified'),0)) AS allocated,COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.payer_user_id=? AND p.unit_id=(SELECT id FROM units WHERE code=?) AND p.fund_id=f.id AND p.status='verified'),0) AS paid FROM funds f WHERE f.code IN ('monthly','owner') ORDER BY f.code").bind(user.id,user.username,user.id,user.username,user.id,user.username,user.id,user.username,user.id,user.username).all();
     const allocations=await env.DB_V2.prepare(`
       SELECT p.id AS payment_id,'charge' AS source_type,c.period AS description,a.amount
       FROM payment_allocations a JOIN payments p ON p.id=a.payment_id
       JOIN charge_liabilities l ON l.id=a.liability_id JOIN charges c ON c.id=l.charge_id
-      WHERE p.payer_user_id=?
+      WHERE p.payer_user_id=? AND p.unit_id=(SELECT id FROM units WHERE code=?)
       UNION ALL
       SELECT p.id,'expense',e.title,x.amount
       FROM expense_payment_allocations x JOIN payments p ON p.id=x.payment_id
       JOIN expense_liabilities l ON l.id=x.expense_liability_id JOIN expenses e ON e.id=l.expense_id
-      WHERE p.payer_user_id=?
+      WHERE p.payer_user_id=? AND p.unit_id=(SELECT id FROM units WHERE code=?)
       ORDER BY payment_id DESC
-    `).bind(user.id,user.id).all();
+    `).bind(user.id,user.username,user.id,user.username).all();
     const liabilities=await env.DB_V2.prepare(`
       SELECT 'charge' AS source_type,f.code AS fund_code,c.period AS description,l.amount AS billed_amount,
         COALESCE((SELECT SUM(a.amount) FROM payment_allocations a JOIN payments p ON p.id=a.payment_id WHERE a.liability_id=l.id AND p.status='verified'),0) AS allocated_amount
       FROM charge_liabilities l JOIN charges c ON c.id=l.charge_id JOIN funds f ON f.id=c.fund_id
-      WHERE l.user_id=?
+      WHERE l.user_id=? AND c.unit_id=(SELECT id FROM units WHERE code=?)
       UNION ALL
       SELECT 'expense',f.code,e.title,l.amount,
         COALESCE((SELECT SUM(a.amount) FROM expense_payment_allocations a JOIN payments p ON p.id=a.payment_id WHERE a.expense_liability_id=l.id AND p.status='verified'),0)
-      FROM expense_liabilities l JOIN expenses e ON e.id=l.expense_id JOIN funds f ON f.id=l.fund_id
+      FROM expense_liabilities l JOIN expenses e ON e.id=l.expense_id JOIN funds f ON f.id=l.fund_id JOIN expense_shares s ON s.id=l.expense_share_id
       WHERE l.user_id=?
       ORDER BY description DESC
-    `).bind(user.id,user.id).all();
+    `).bind(user.id,user.username,user.id,user.username).all();
     return reply({ok:true,payments:rows.results||[],balances:balances.results||[],allocations:allocations.results||[],liabilities:liabilities.results||[]});
   }
   if(request.method==='GET' && url.pathname==='/api/v2/admin/payments'){

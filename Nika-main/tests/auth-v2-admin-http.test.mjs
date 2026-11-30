@@ -306,6 +306,7 @@ test('v2 payments require independent verification and allocate only to payer li
   assert.ok(data.balances.some(x=>x.fund_code==='monthly'&&x.billed===1000&&x.allocated===1000));
   assert.ok(data.allocations.some(x=>x.payment_id===id&&x.source_type==='charge'&&x.description==='2026-12'&&x.amount===1000));
   assert.ok(data.liabilities.some(x=>x.source_type==='charge'&&x.description==='2026-12'&&x.billed_amount===1000&&x.allocated_amount===1000));
+   assert.equal(data.payments.length,1);assert.equal(data.liabilities.length,1);assert.equal(data.allocations.length,1);
  }finally{DB_V2.raw.close();}
 });
 
