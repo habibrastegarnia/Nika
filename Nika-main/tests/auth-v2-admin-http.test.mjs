@@ -589,3 +589,130 @@ test('v2 resident requests, private messages, moderated noticeboard, rules and r
   await assert.rejects(()=>handleAdminV2(request('/api/v2/messages',{method:'POST',cookie:resident,body:{recipientId:residentId,body:'پیام به خود'}}),env,url('/api/v2/messages')),{status:400});
  }finally{DB_V2.raw.close();}
 });
+
+
+test('v2 role matrix keeps finance, board, executive, janitor and resident permissions separated', async () => {
+  const DB_V2 = createDB({ migrationsDir: 'migrations-v2' });
+  const env = { DB_V2, V2_BOOTSTRAP_TOKEN: secret };
+  try {
+    const boot = '/api/v2/admin/bootstrap';
+    await handleAdminV2(request(boot, {
+      method: 'POST', bootstrap: true,
+      body: { unitCode: '101', relation: 'owner', fullName: 'رئیس', mobile: '09120000001' }
+    }), env, url(boot));
+
+    const loginPath = '/api/v2/auth/login';
+    const sign = async (username, password) => {
+      const response = await handleAuthV2(request(loginPath, {
+        method: 'POST', body: { username, password }
+      }), env, url(loginPath));
+      assert.equal(response.status, 200);
+      return 'nika_v2_session=' + response.headers.get('Set-Cookie').match(/nika_v2_session=([^;]+)/)[1];
+    };
+    const chair = await sign('101', '09120000001');
+
+    const bulkPath = '/api/v2/admin/users/bulk';
+    await handleAdminV2(request(bulkPath, {
+      method: 'POST', cookie: chair,
+      body: { members: [
+        { unitCode: '101', relation: 'resident', fullName: 'ساکن', mobile: '09120000002' },
+        { unitCode: '102', relation: 'owner', fullName: 'عضو هیئت‌مدیره', mobile: '09120000003' },
+        { unitCode: '103', relation: 'owner', fullName: 'مدیر اجرایی', mobile: '09120000004' },
+        { unitCode: '104', relation: 'owner', fullName: 'مدیر مالی', mobile: '09120000005' }
+      ] }
+    }), env, url(bulkPath));
+
+    const userId = async phone => (await DB_V2.prepare('SELECT id FROM users WHERE phone=?').bind(phone).first()).id;
+    const assignments = [
+      ['09120000003', 'board_member'],
+      ['09120000004', 'exec_manager'],
+      ['09120000005', 'finance_manager'],
+      ['09120000002', 'janitor']
+    ];
+    for (const [phone, roleCode] of assignments) {
+      await handleAdminV2(request('/api/v2/admin/roles', {
+        method: 'POST', cookie: chair, body: { userId: await userId(phone), roleCode }
+      }), env, url('/api/v2/admin/roles'));
+    }
+
+    const board = await sign('102', '09120000003');
+    const executive = await sign('103', '09120000004');
+    const finance = await sign('104', '09120000005');
+    const janitor = await sign('101', '09120000002');
+
+    // Finance access is limited to finance and request follow-up.
+    assert.equal((await handleAdminV2(request('/api/v2/admin/financial-audit', { cookie: finance }), env, url('/api/v2/admin/financial-audit'))).status, 200);
+    assert.equal((await handleAdminV2(request('/api/v2/admin/cash-ledger', { cookie: finance }), env, url('/api/v2/admin/cash-ledger'))).status, 200);
+    await assert.rejects(() => handleAdminV2(request('/api/v2/notices', {
+      method: 'POST', cookie: finance, body: { title: 'اطلاعیه مالی', body: 'نباید منتشر شود' }
+    }), env, url('/api/v2/notices')), { status: 403 });
+    await assert.rejects(() => handleAdminV2(request('/api/v2/rules', {
+      method: 'POST', cookie: finance, body: { title: 'مقرره', body: 'نباید ثبت شود' }
+    }), env, url('/api/v2/rules')), { status: 403 });
+    await assert.rejects(() => handleAdminV2(request('/api/v2/admin/roles', {
+      method: 'POST', cookie: finance, body: { userId: await userId('09120000003'), roleCode: 'janitor' }
+    }), env, url('/api/v2/admin/roles')), { status: 403 });
+
+    // Board and executive managers can publish notices; only the board can
+    // create rules/resolutions, matching the defined authority model.
+    assert.equal((await handleAdminV2(request('/api/v2/notices', {
+      method: 'POST', cookie: board, body: { title: 'اطلاعیه هیئت‌مدیره', body: 'متن اطلاعیه' }
+    }), env, url('/api/v2/notices'))).status, 201);
+    assert.equal((await handleAdminV2(request('/api/v2/notices', {
+      method: 'POST', cookie: executive, body: { title: 'اطلاعیه اجرایی', body: 'متن اطلاعیه' }
+    }), env, url('/api/v2/notices'))).status, 201);
+    assert.equal((await handleAdminV2(request('/api/v2/rules', {
+      method: 'POST', cookie: board, body: { title: 'مقرره ساختمان', body: 'متن مقرره' }
+    }), env, url('/api/v2/rules'))).status, 201);
+    await assert.rejects(() => handleAdminV2(request('/api/v2/rules', {
+      method: 'POST', cookie: executive, body: { title: 'مقرره اجرایی', body: 'نباید ثبت شود' }
+    }), env, url('/api/v2/rules')), { status: 403 });
+    assert.equal((await handleAdminV2(request('/api/v2/resolutions', {
+      method: 'POST', cookie: board,
+      body: { meetingDate: '2026-11-30', title: 'مصوبه آزمایشی', body: 'متن مصوبه' }
+    }), env, url('/api/v2/resolutions'))).status, 201);
+    await assert.rejects(() => handleAdminV2(request('/api/v2/resolutions', {
+      method: 'POST', cookie: executive,
+      body: { meetingDate: '2026-11-30', title: 'مصوبه اجرایی', body: 'نباید ثبت شود' }
+    }), env, url('/api/v2/resolutions')), { status: 403 });
+
+    // A finance manager may follow a resident request, while a janitor may not.
+    const resident = janitor;
+    const created = await handleAdminV2(request('/api/v2/requests', {
+      method: 'POST', cookie: resident, body: { title: 'درخواست تعمیر', body: 'چراغ راهرو' }
+    }), env, url('/api/v2/requests'));
+    assert.equal(created.status, 201);
+    const requestId = (await created.json()).request.id;
+    assert.equal((await handleAdminV2(request('/api/v2/admin/requests/' + requestId, {
+      method: 'PATCH', cookie: finance, body: { status: 'in_progress' }
+    }), env, url('/api/v2/admin/requests/' + requestId))).status, 200);
+    await assert.rejects(() => handleAdminV2(request('/api/v2/admin/requests/' + requestId, {
+      method: 'PATCH', cookie: janitor, body: { status: 'done' }
+    }), env, url('/api/v2/admin/requests/' + requestId)), { status: 403 });
+
+    // Janitor and ordinary resident accounts cannot access management finance,
+    // board publishing, role assignment or chair-only enrollment endpoints.
+    for (const endpoint of ['/api/v2/admin/financial-audit', '/api/v2/admin/cash-ledger', '/api/v2/admin/financial-accounts?unitCode=101&relation=resident']) {
+      await assert.rejects(() => handleAdminV2(request(endpoint, { cookie: janitor }), env, new URL('https://preview.example' + endpoint)), { status: 403 });
+    }
+    await assert.rejects(() => handleAdminV2(request(bulkPath, {
+      method: 'POST', cookie: janitor, body: { members: [] }
+    }), env, url(bulkPath)), { status: 403 });
+
+    // Executive manager can approve a resident's board-display request; finance cannot.
+    const chairId = await userId('09120000001');
+    const message = await handleAdminV2(request('/api/v2/messages', {
+      method: 'POST', cookie: resident, body: { recipientId: chairId, body: 'درخواست نمایش در تابلو', boardRequested: true }
+    }), env, url('/api/v2/messages'));
+    assert.equal(message.status, 201);
+    const messageId = (await message.json()).message.id;
+    await assert.rejects(() => handleAdminV2(request('/api/v2/admin/messages/' + messageId + '/board-approve', {
+      method: 'POST', cookie: finance, body: {}
+    }), env, url('/api/v2/admin/messages/' + messageId + '/board-approve')), { status: 403 });
+    assert.equal((await handleAdminV2(request('/api/v2/admin/messages/' + messageId + '/board-approve', {
+      method: 'POST', cookie: executive, body: {}
+    }), env, url('/api/v2/admin/messages/' + messageId + '/board-approve'))).status, 200);
+  } finally {
+    DB_V2.raw.close();
+  }
+});
