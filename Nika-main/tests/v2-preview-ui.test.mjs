@@ -29,3 +29,13 @@ test('initial chair bootstrap form calls only the dedicated admin bootstrap rout
   assert.match(js, /v2ChairRelation/);
   assert.match(js, /v2ChairMobile/);
 });
+
+
+test('v2 preview provides chair-only bulk enrollment UI and uses the isolated admin endpoint', () => {
+  assert.match(html, /v2BulkData/);
+  assert.match(html, /v2BulkSubmit/);
+  assert.match(js, /\/api\/v2\/admin\/users\/bulk/);
+  assert.match(js, /roles \|\| \[\]/);
+  assert.match(js, /parseBulkRows/);
+  assert.match(js, /unitCode, relation, fullName, mobile/);
+});
