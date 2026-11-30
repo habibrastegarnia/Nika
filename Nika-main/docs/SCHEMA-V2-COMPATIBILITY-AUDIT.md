@@ -60,3 +60,27 @@ Do not connect or deploy the current application against the v2 schema. The appl
 - No SQL executed.
 - No staging D1 provisioned or modified.
 - No Worker deployed; unit 101 login remains untested.
+
+## Follow-up verification: authentication and request pipeline (2026-11-30)
+
+The entry point and authentication implementation were inspected after the initial audit. This confirms that an isolated auth rewrite must include more than changing SQL column names.
+
+### Exact blockers found
+
+1. **User loading:** `auth.js::loadUser` selects legacy `unit_id`, `account_type`, `name`, `active`, `avatar_data`, and joins `units.unit_number`. V2 uses `users.full_name/status`, `units.code`, and time-bounded `unit_memberships`.
+2. **Role resolution:** the code reads `user_roles.role` and expects `chair/finance/board/executive/caretaker/system_admin`. V2 stores numeric `role_id` and codes `chair/board_member/exec_manager/finance_manager/owner/resident/janitor`; chair is not assignable and must be resolved from the active tenure.
+3. **Session format:** current code creates a UUID session ID and inserts `sessions(id,user_id,expires_at)`; v2 defines integer `id`, required `token_hash`, `issued_at`, `expires_at`, and nullable `revoked_at`. Current authentication checks neither token hash nor revocation.
+4. **Password derivation:** current `lib.js` hardcodes PBKDF2 to 100,000 iterations. V2 stores `password_iterations` with a default of 600,000. The current Worker comment says its WebCrypto PBKDF2 ceiling is 100,000; therefore the v2 default cannot simply be passed to the existing Worker derivation. A compatible, explicitly tested password policy/derivation is required before accounts are created.
+5. **Login throttling:** current code queries `login_attempts.key/count/window_start/locked_until`; migration 0011 instead creates `identifier_key/ip_key/attempted_at/succeeded`. The current three-key lockout implementation cannot run against that table as written.
+6. **Bootstrap:** current `/api/setup` creates a legacy Admin user and inserts an assignable `chair` role. V2 requires a hashed, expiring `bootstrap_grants` token and a completed bootstrap transfer that opens the first chair tenure. Reusing the legacy endpoint would violate the v2 authority model.
+7. **Audit:** current `lib.js::audit` inserts legacy `actor_id/entity_type/details/actor_role/is_delegate/reason` fields. V2 audit columns are `actor_id/action/entity/entity_id/before_json/after_json/ip/request_id/created_at`.
+8. **Permissions:** current `perms.js` expects legacy permission codes such as `finance.owner.read`, `finance.approve`, `audit.read`, and `backup.manage`. V2 seeds codes such as `finance.self.read`, `finance.approve`, `audit.view`, and `backup`. The permission aggregation and route declarations must be migrated together.
+9. **Request pipeline:** `index.js` selects active workspace roles using the legacy role names and applies legacy `PERMISSION_OWNER` mappings. This is part of the authorization rewrite; replacing only `auth.js` would leave incorrect access decisions.
+10. **Downstream session assumptions:** profile/password/avatar and summary handlers still query legacy user fields, `message_reads`, and `transactions`. They must be migrated or explicitly disabled before the v2 Worker is considered usable.
+
+### Safe implementation boundary
+
+- Do not edit the live `auth.js` in place as a first step.
+- Implement a v2 identity/auth layer behind isolated tests, covering: active user lookup, membership-derived unit context, role/permission joins, chair-tenure authority, bootstrap transfer, per-user password verification, hashed session issue/validation/revocation, and rate-limit storage.
+- Keep the existing Worker and all configured D1 databases untouched. Do not claim API compatibility until the full route pipeline and dependent handlers have v2 coverage.
+- The existing API test suite is written around the legacy bootstrap/user schema; it is a legacy baseline, not evidence that the v2 identity flow works.
