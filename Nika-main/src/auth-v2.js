@@ -65,7 +65,9 @@ export async function authenticateV2(db, rawToken, nowSeconds = Math.floor(Date.
 }
 
 const PBKDF2_MIN_ITERATIONS = 100000;
-// Cloudflare Workers currently rejects PBKDF2 requests above 100,000 iterations.
+// workerd documents a 100,000-iteration PBKDF2 guard; see
+// https://github.com/cloudflare/workerd/issues/1346 . The public Web Crypto
+// reference lists PBKDF2 support but does not publish this numeric ceiling.
 const PBKDF2_WORKERS_MAX_ITERATIONS = 100000;
 
 function encodeBase64Url(buffer) {
