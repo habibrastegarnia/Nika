@@ -697,7 +697,8 @@ test('v2 role matrix keeps finance, board, executive, janitor and resident permi
       await assert.rejects(() => handleAdminV2(request(endpoint, { cookie: janitor }), env, new URL('https://preview.example' + endpoint)), { status: 403 });
     }
     await assert.rejects(() => handleAdminV2(request(bulkPath, {
-      method: 'POST', cookie: janitor, body: { members: [] }
+      method: 'POST', cookie: janitor,
+      body: { members: [{ unitCode: '104', relation: 'resident', fullName: 'عضو جدید', mobile: '09120000006' }] }
     }), env, url(bulkPath)), { status: 403 });
 
     // Executive manager can approve a resident's board-display request; finance cannot.
