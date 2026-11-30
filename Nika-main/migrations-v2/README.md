@@ -17,14 +17,16 @@ These migrations define a fresh, isolated v2 schema. They are not an upgrade pat
 11. `0011_operational_workflows.sql` — login throttling, official calendar cache, building events, manager delegation, expense request review history/files, rules and board resolutions
 12. `0012_building_settings.sql` — editable building profile; canonical 32 units remain seeded by migration 0003
 13. `0013_expense_liabilities.sql` — person-specific approved expense liabilities and payment allocations
+14. `0014_expense_disbursements.sql` — verified actual cash outflows for approved expenses
+15. `0015_fund_cash_openings.sql` — one-time opening cash balance per fund
 
 ## Isolation rules
 
-- Apply migrations 0001–0013 only to a newly provisioned, dedicated v2 staging D1 database.
+- Apply migrations 0001–0015 only to a newly provisioned, dedicated v2 staging D1 database.
 - Never apply them to `nika-db` (production) or `nika-staging` (the pre-existing legacy preview database).
 - The repository already has a Cloudflare Preview Worker and the legacy `nika-staging` database. The Preview was previously deployed and its 19 legacy migrations were applied there. That does **not** mean the v2 schema has been installed.
 - The production deployment workflow is restricted to the `main` branch. Staging pushes do not deploy production.
-- The v2 migrations 0001–0013 have passed the repository's in-memory SQLite schema workflow. No v2 migration has been applied to Cloudflare D1.
+- The v2 migrations are validated by the repository's in-memory SQLite schema workflow. No v2 migration has been applied to Cloudflare D1.
 - The v2 implementation work in this branch has not created or modified a Cloudflare database, Worker deployment, or Cloudflare secret.
 - Bootstrap grant rows contain only SHA-256 hashes. Raw bootstrap secrets must remain outside D1 and must never be logged.
 
@@ -130,7 +132,10 @@ The legacy application uses `Nika-main/migrations`. The fresh v2 schema lives in
 ## Actual expense disbursements and cash movement
 
 - Migration `0014_expense_disbursements.sql` records actual cash outflows separately from expense approval and expense liabilities.
+- Migration `0015_fund_cash_openings.sql` stores one immutable opening balance for each fund. The chair records the amount and effective date once; the report calculates cash on hand as opening balance plus verified payments minus verified expense disbursements through the report end date. If no opening balance exists, cash-on-hand is returned as null rather than guessed.
 - Finance manager or chair may record one or more partial disbursements against an approved expense. Total non-rejected disbursements cannot exceed the approved expense amount.
 - Only the chair can verify/reject a disbursement, and the recorder cannot verify their own record.
 - Verified cash movement by fund/date is reported as verified resident/owner payments received minus verified expense disbursements paid. This is net movement for the selected period, not an opening-to-closing bank balance; opening balances and other income/withdrawal categories require separate records.
-- All new routes use `DB_V2` only. Migration 0014 is validated in SQLite CI only until a separate v2 D1 is provisioned.
+- `POST /api/v2/admin/fund-opening-balances` is chair-only and records one immutable opening balance per fund. Duplicate openings are rejected.
+- Financial reports retain period cash movement and also return cash balance as of the report end date when an opening balance exists.
+- All new routes use `DB_V2` only. Migrations 0014–0015 are validated in SQLite CI only until a separate v2 D1 is provisioned.
