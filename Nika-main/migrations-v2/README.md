@@ -125,3 +125,12 @@ The legacy application uses `Nika-main/migrations`. The fresh v2 schema lives in
 - The report's `netBalance` is the net flow within the selected date range (billed liabilities minus verified payments), not the bank/cash balance of the fund. Actual cash-on-hand reporting requires a separate record of expense disbursements; approved expense shares are liabilities and are not treated as cash paid out.
 - Pending or rejected payments and unapproved expenses are excluded.
 - This endpoint is read-only and uses `DB_V2` only. It has not been connected to or executed against Cloudflare D1.
+
+
+## Actual expense disbursements and cash movement
+
+- Migration `0014_expense_disbursements.sql` records actual cash outflows separately from expense approval and expense liabilities.
+- Finance manager or chair may record one or more partial disbursements against an approved expense. Total non-rejected disbursements cannot exceed the approved expense amount.
+- Only the chair can verify/reject a disbursement, and the recorder cannot verify their own record.
+- Verified cash movement by fund/date is reported as verified resident/owner payments received minus verified expense disbursements paid. This is net movement for the selected period, not an opening-to-closing bank balance; opening balances and other income/withdrawal categories require separate records.
+- All new routes use `DB_V2` only. Migration 0014 is validated in SQLite CI only until a separate v2 D1 is provisioned.
