@@ -758,3 +758,69 @@ test('v2 role matrix keeps finance, board, executive, janitor and resident permi
     DB_V2.raw.close();
   }
 });
+
+
+test('v2 management role revocation is chair-only and preserves the unit membership', async () => {
+  const DB_V2 = createDB({ migrationsDir: 'migrations-v2' });
+  const env = { DB_V2, V2_BOOTSTRAP_TOKEN: secret };
+  try {
+    const bootPath = '/api/v2/admin/bootstrap';
+    await handleAdminV2(request(bootPath, { method: 'POST', bootstrap: true,
+      body: { unitCode: '101', relation: 'owner', fullName: 'رئیس آزمایشی', mobile: '09120000011' }
+    }), env, url(bootPath));
+
+    const loginPath = '/api/v2/auth/login';
+    const chairLogin = await handleAuthV2(request(loginPath, { method: 'POST',
+      body: { username: '101', password: '09120000011' }
+    }), env, url(loginPath));
+    const chairToken = chairLogin.headers.get('Set-Cookie').match(/nika_v2_session=([^;]+)/)[1];
+    const chairCookie = 'nika_v2_session=' + chairToken;
+
+    const bulkPath = '/api/v2/admin/users/bulk';
+    await handleAdminV2(request(bulkPath, { method: 'POST', cookie: chairCookie,
+      body: { members: [
+        { unitCode: '102', relation: 'resident', fullName: 'عضو هیئت‌مدیره', mobile: '09120000012' }
+      ] }
+    }), env, url(bulkPath));
+    const member = await DB_V2.prepare("SELECT id FROM users WHERE phone=?")
+      .bind('09120000012').first();
+
+    const rolesPath = '/api/v2/admin/roles';
+    const assigned = await handleAdminV2(request(rolesPath, { method: 'POST', cookie: chairCookie,
+      body: { userId: member.id, roleCode: 'finance_manager' }
+    }), env, url(rolesPath));
+    assert.equal(assigned.status, 201);
+
+    const managerLogin = await handleAuthV2(request(loginPath, { method: 'POST',
+      body: { username: '102', password: '09120000012' }
+    }), env, url(loginPath));
+    const managerToken = managerLogin.headers.get('Set-Cookie').match(/nika_v2_session=([^;]+)/)[1];
+    await assert.rejects(() => handleAdminV2(request(rolesPath, { method: 'DELETE',
+      cookie: 'nika_v2_session=' + managerToken,
+      body: { userId: member.id, roleCode: 'finance_manager' }
+    }), env, url(rolesPath)), { status: 403, code: 'CHAIR_REQUIRED' });
+
+    const revoked = await handleAdminV2(request(rolesPath, { method: 'DELETE', cookie: chairCookie,
+      body: { userId: member.id, roleCode: 'finance_manager' }
+    }), env, url(rolesPath));
+    assert.equal(revoked.status, 200);
+    assert.deepEqual((await revoked.json()).result, {
+      target_user_id: member.id, role_code: 'finance_manager', revoked: true
+    });
+
+    const activeRole = await DB_V2.prepare(`SELECT 1 AS active FROM user_roles ur
+      JOIN roles r ON r.id=ur.role_id
+      WHERE ur.user_id=? AND r.code='finance_manager' AND ur.revoked_at IS NULL`)
+      .bind(member.id).first();
+    assert.equal(activeRole, null);
+    const residentMembership = await DB_V2.prepare(`SELECT 1 AS active FROM unit_memberships m
+      JOIN units u ON u.id=m.unit_id
+      WHERE m.user_id=? AND u.code='102' AND m.relation='resident'
+        AND m.valid_to IS NULL`).bind(member.id).first();
+    assert.ok(residentMembership, 'revoking a management role must not remove the resident membership');
+
+    await assert.rejects(() => handleAdminV2(request(rolesPath, { method: 'DELETE',
+      cookie: chairCookie, body: { userId: member.id, roleCode: 'finance_manager' }
+    }), env, url(rolesPath)), { status: 404, code: 'ACTIVE_ROLE_NOT_FOUND' });
+  } finally { DB_V2.raw.close(); }
+});
