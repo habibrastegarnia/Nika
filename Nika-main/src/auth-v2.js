@@ -135,10 +135,19 @@ export async function loginV2(db, username, password, {
       !Number.isSafeInteger(nowSeconds) || !Number.isSafeInteger(sessionTtlSeconds) ||
       sessionTtlSeconds < 60 || sessionTtlSeconds > 90 * 24 * 60 * 60) return null;
 
-  const account = await db.prepare(
-    "SELECT id FROM users WHERE username=? AND status='active'"
-  ).bind(username).first();
-  if (!account || !(await verifyPasswordV2(db, account.id, password))) return null;
+  // A unit has both an owner and a resident; both accounts intentionally share
+  // the unit-number username. The registered mobile distinguishes the account.
+  const candidates = await db.prepare(
+    "SELECT id FROM users WHERE username=? AND status='active' ORDER BY id"
+  ).bind(username).all();
+  let accountId = null;
+  for (const candidate of candidates.results || []) {
+    if (await verifyPasswordV2(db, candidate.id, password)) {
+      accountId = candidate.id;
+      break;
+    }
+  }
+  if (accountId === null) return null;
 
   const random = new Uint8Array(32);
   crypto.getRandomValues(random);
@@ -148,9 +157,9 @@ export async function loginV2(db, username, password, {
   const tokenHash = await sha256Hex(token);
   await db.prepare(
     'INSERT INTO sessions (user_id,token_hash,issued_at,expires_at) VALUES (?,?,?,?)'
-  ).bind(account.id, tokenHash, issuedAt, expiresAt).run();
+  ).bind(accountId, tokenHash, issuedAt, expiresAt).run();
 
-  const user = await loadUserV2(db, account.id, nowSeconds);
+  const user = await loadUserV2(db, accountId, nowSeconds);
   if (!user) return null;
   return { user, token, session_expires_at: expiresAt };
 }
