@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { authenticateV2, loadUserV2, sha256Hex, derivePasswordHashV2, verifyPasswordV2 } from '../src/auth-v2.js';
+import { authenticateV2, loadUserV2, sha256Hex, derivePasswordHashV2, deriveInitialMobilePasswordHashV2, verifyPasswordV2 } from '../src/auth-v2.js';
 
 const NOW = 1796000000;
 const nowIso = new Date(NOW * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -103,4 +103,15 @@ test('v2 password verifier refuses 600000 iterations before invoking WebCrypto',
   } }; } }; } };
   await assert.rejects(() => verifyPasswordV2(db, 7, 'some password'),
     { name: 'RangeError', message: 'PASSWORD_ITERATIONS_UNSUPPORTED' });
+});
+
+
+test('initial v2 password is the registered mobile number and is hashed at the supported iteration count', async () => {
+  const mobile = '09123456789';
+  const salt = '0123456789abcdef0123456789abcdef';
+  const password_hash = await deriveInitialMobilePasswordHashV2(mobile, salt);
+  assert.equal(await derivePasswordHashV2(mobile, salt, 100000), password_hash);
+  assert.notEqual(password_hash, mobile);
+  await assert.rejects(() => deriveInitialMobilePasswordHashV2('not-a-mobile', salt),
+    { name: 'TypeError', message: 'INVALID_INITIAL_MOBILE_PASSWORD' });
 });
