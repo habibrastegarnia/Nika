@@ -110,6 +110,13 @@ class SchemaV2Tests(unittest.TestCase):
         self.assertEqual(roles["chair"], 0)
         self.assertTrue(all(value == 1 for code, value in roles.items() if code != "chair"))
 
+    def test_initial_password_defaults_match_staging_login_policy(self):
+        columns = {
+            row[1]: row for row in self.db.execute("PRAGMA table_info(users)")
+        }
+        self.assertEqual(str(columns["password_iterations"][4]), "100000")
+        self.assertEqual(str(columns["must_change_password"][4]), "0")
+
     def test_sessions_require_hashed_tokens_and_revocation_fields(self):
         columns = {row[1] for row in self.db.execute("PRAGMA table_info(sessions)")}
         self.assertTrue({"token_hash", "issued_at", "expires_at", "revoked_at"} <= columns)
