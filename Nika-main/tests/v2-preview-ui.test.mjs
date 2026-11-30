@@ -82,6 +82,12 @@ test('v2 preview includes personal payment and finance review controls',()=>{ass
 
 test('v2 preview includes expense creation and approval panel',()=>{assert.match(html,/v2ExpensesPanel/);assert.match(js,/\/api\/v2\/admin\/expenses/);assert.match(js,/\/api\/v2\/admin\/expenses\//);});
 
+test('v2 preview includes separate miscellaneous cash transaction entry and chair review controls',()=>{
+ assert.match(html,/v2CashTransactionForm/);assert.match(html,/v2CashDirection/);assert.match(html,/v2CashPending/);
+ assert.match(js,/cash-transactions/);assert.match(js,/otherCashIn/);assert.match(js,/otherCashOut/);
+ assert.match(js,/v2CashSubmit/);assert.match(js,/v2CashRefresh/);
+});
+
 test('v2 preview provides chair-only opening cash balance entry and displays actual fund balance',()=>{
  assert.match(html,/v2OpeningPanel/);assert.match(html,/v2OpeningAmount/);assert.match(html,/v2OpeningDate/);
  assert.match(js,/fund-opening-balances/);assert.match(js,/cashBalance/);assert.match(js,/v2OpeningPanel/);
