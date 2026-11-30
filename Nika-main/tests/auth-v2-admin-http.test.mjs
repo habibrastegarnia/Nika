@@ -268,9 +268,9 @@ test('v2 expenses split equally, require independent chair approval, and create 
   const lp='/api/v2/auth/login',sign=async(password)=>{const r=await handleAuthV2(request(lp,{method:'POST',body:{username:'101',password}}),env,url(lp));return 'nika_v2_session='+r.headers.get('Set-Cookie').match(/nika_v2_session=([^;]+)/)[1];};
   const chair=await sign('09120000001');
   await handleAdminV2(request('/api/v2/admin/users/bulk',{method:'POST',cookie:chair,body:{members:[{unitCode:'101',relation:'resident',fullName:'ساکن',mobile:'09120000002'}]}}),env,url('/api/v2/admin/users/bulk'));
-  const other=await handleAdminV2(request('/api/v2/admin/users/bulk',{method:'POST',cookie:chair,body:{members:[{unitCode:'102',relation:'owner',fullName:'مالک دوم',mobile:'09120000003'},{unitCode:'102',relation:'resident',fullName:'ساکن دوم',mobile:'09120000004'}]}}),env,url('/api/v2/admin/users/bulk'));
+  await handleAdminV2(request('/api/v2/admin/users/bulk',{method:'POST',cookie:chair,body:{members:[{unitCode:'102',relation:'owner',fullName:'مالک دوم',mobile:'09120000003'},{unitCode:'102',relation:'resident',fullName:'ساکن دوم',mobile:'09120000004'}]}}),env,url('/api/v2/admin/users/bulk'));
   const managerId=(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000003'").bind().first()).id;
-  await DB_V2.prepare("INSERT INTO user_roles(user_id,role_id,assigned_by,assigned_at) VALUES(?,(SELECT id FROM roles WHERE code='finance_manager'),?,?)").bind(managerId,(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000001'").bind().first()).id,new Date().toISOString()).run();
+  await handleAdminV2(request('/api/v2/admin/roles',{method:'POST',cookie:chair,body:{userId:managerId,roleCode:'finance_manager'}}),env,url('/api/v2/admin/roles'));
   const manager=await sign('09120000003');
   const create='/api/v2/admin/expenses';
   const created=await handleAdminV2(request(create,{method:'POST',cookie:manager,body:{fundCode:'monthly',title:'تعمیر پمپ',amount:1001,splitMethod:'equal'}}),env,url(create));
