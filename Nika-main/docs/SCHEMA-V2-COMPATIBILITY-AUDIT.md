@@ -113,3 +113,29 @@ The entry point and authentication implementation were inspected after the initi
 ### Status
 
 No KDF policy was changed. No iteration count was lowered. No live route, D1 database, Worker, secret, or deployment was changed. The password verifier remains an isolated prototype and must not be used for v2 account creation until the decision above is completed.
+
+
+## Password KDF architecture options (2026-11-30)
+
+### Runtime facts relevant to the choice
+
+- Workers Web Crypto exposes PBKDF2 but the production runtime still rejects iteration counts above 100,000. The workerd issue remains open and includes a January 2026 report reproducing rejection at 210,000 iterations. Do not treat the configurable workerd development setting as proof of production support.
+- Cloudflare's published CPU limits are 10 ms on Workers Free and up to 5 minutes on Workers Paid; both have 128 MB memory. CPU time is the time spent executing JavaScript/WASM, not waiting on network I/O.
+- OWASP currently recommends Argon2id with at least 19 MiB memory, 2 iterations and parallelism 1. RFC 9106 gives larger general-purpose profiles, but the OWASP minimum is the more plausible starting point for a constrained edge runtime. These are starting parameters, not proof they fit Workers CPU budgets.
+
+### Options assessed
+
+1. **PBKDF2 600,000 through Workers Web Crypto:** rejected for now. Production Workers reject the iteration count. Lowering it to 100,000 to fit the platform would silently weaken the intended policy.
+2. **Argon2id compiled to WebAssembly inside the Worker:** preferred candidate for a controlled proof of concept, not yet approved for production. It is a memory-hard password KDF and avoids the PBKDF2 iteration ceiling, but WASM CPU usage, memory allocation, cold-start/initialization, package provenance, constant-time behavior and request-abuse resistance must be measured and reviewed. The 19 MiB / t=2 / p=1 OWASP baseline is a benchmark starting point only. Do not run it on the live Worker or create real accounts during the experiment.
+3. **Dedicated password-hashing/authentication service:** technically viable fallback if the Worker cannot meet a safe KDF budget. It adds a network dependency, another vendor/service, secret and availability management, and requires a careful account/session boundary. It should not be adopted without a separate threat-model and data-flow review.
+4. **Custom JavaScript PBKDF2 loops, repeated SHA-256, extra salt, or an undocumented pepper construction:** rejected. These are not equivalent to a reviewed password KDF and may create CPU denial-of-service or misleading security claims.
+
+### Next validation gate
+
+Build a disposable, isolated benchmark harness only; no D1, no real user data, no production secrets, no deployment. Pin an established Argon2id WASM implementation and exact version; inspect its source/license/release provenance and API; run known-answer and malformed-input tests in Node 22; then execute the same harness in a dedicated non-production Workers test environment only after explicit approval and an appropriate disposable environment is available. Record p50/p95 CPU time, memory use, concurrency behavior, and failure handling on the actual intended Workers plan. Apply strict request body/password length limits and per-identifier/IP throttling before any KDF call.
+
+Production acceptance requires: reviewed implementation and supply chain; OWASP-aligned versioned hash encoding (algorithm, version, m/t/p, salt, output); unique cryptographic salt; constant-time verification; bounded resource use; positive/negative vectors; migration/rehash tests; and actual Workers runtime evidence. Keep the v2 schema and main login route unchanged until all gates pass. The current `password_iterations` column is PBKDF2-specific; if Argon2id is selected, schema representation must be revised in a separately reviewed migration rather than overloading that field.
+
+### Decision
+
+Proceed with a source and test review of a pinned Argon2id-WASM candidate as a non-production proof of concept. Do not yet implement it in the application, alter migrations, provision a Cloudflare resource, or connect it to login. If the intended Workers plan cannot safely meet the measured CPU budget, use a dedicated authentication/KDF service rather than weakening the password policy.
