@@ -541,22 +541,18 @@ async function loadFinancialAudit(){
  }catch(e){status.textContent=e.message;}
 }
 async function loadCashLedger(){
- const status=$('v2LedgerStatusText'),output=$('v2LedgerRows');status.textContent='در حال دریافت سوابق…';output.replaceChildren();
+ const status=$('v2LedgerStatusText'),output=$('v2LedgerRows'),summary=$('v2LedgerCashSummary');status.textContent='در حال دریافت سوابق…';output.replaceChildren();summary.replaceChildren();
  const params=new URLSearchParams({fundCode:$('v2LedgerFund').value,direction:$('v2LedgerDirection').value,status:$('v2LedgerStatus').value});
- if($('v2LedgerFrom').value)params.set('from',$('v2LedgerFrom').value);
- if($('v2LedgerTo').value)params.set('to',$('v2LedgerTo').value);
+ if($('v2LedgerFrom').value)params.set('from',$('v2LedgerFrom').value);if($('v2LedgerTo').value)params.set('to',$('v2LedgerTo').value);
  try{
   const data=await request('/api/v2/admin/cash-ledger?'+params.toString());
-  if(!data.transactions.length){status.textContent='در این بازه گردش مالی‌ای پیدا نشد.';return;}
-  data.transactions.forEach(item=>{
-   const row=document.createElement('div');row.style.cssText='border-bottom:1px solid #eaecf0;padding:10px 2px';
-   const type=item.source_type==='payment'?'پرداخت شارژ':item.source_type==='expense_disbursement'?'پرداخت هزینه':'گردش متفرقه';
-   const direction=item.direction==='income'?'دریافت':'پرداخت';
-   const fund=item.fund_code==='monthly'?'شارژ ماهانه':'شارژ مالکانه';
-   const state=item.status==='verified'?'تأییدشده':item.status==='rejected'?'ردشده':'در انتظار بررسی';
-   row.textContent=item.occurred_at+' | '+fund+' | '+direction+' | '+type+' | '+item.title+' | '+formatToman(item.amount)+' | '+item.method+' | '+state+' | ثبت‌کننده: '+(item.recorder_name||'—')+' | بررسی‌کننده: '+(item.reviewer_name||'—')+' | '+item.reference;
-   output.append(row);
+  (data.cashSummary||[]).forEach(fund=>{
+   const card=document.createElement('div');card.style.cssText='border:1px solid #e4e7ec;border-radius:10px;padding:12px;margin:8px 0';
+   const title=document.createElement('strong');title.textContent=fund.fundCode==='monthly'?'خلاصه صندوق شارژ ماهانه':'خلاصه صندوق شارژ مالکانه';card.append(title);
+   [['موجودی افتتاحیه',fund.openingBalance===null?'ثبت نشده':formatToman(fund.openingBalance)+(fund.openingDate?' (از '+fund.openingDate+')':'')],['دریافت از پرداخت شارژ',formatToman(fund.paymentIn)],['سایر دریافت‌های تأییدشده',formatToman(fund.otherIn)],['پرداخت هزینه‌های مصوب',formatToman(fund.expenseOut)],['سایر برداشت‌های تأییدشده',formatToman(fund.otherOut)],['خالص گردش بازه',formatToman(fund.periodMovement)],['موجودی پایان تا '+data.to,fund.closingBalance===null?'نامشخص؛ موجودی افتتاحیه ثبت نشده':formatToman(fund.closingBalance)]].forEach(([label,value])=>{const line=document.createElement('div');line.style.cssText='display:flex;justify-content:space-between;gap:12px;padding:4px 0';const a=document.createElement('span');a.textContent=label;const b=document.createElement('strong');b.textContent=value;line.append(a,b);card.append(line);});summary.append(card);
   });
+  if(!data.transactions.length){status.textContent='در این بازه گردش مالی‌ای پیدا نشد؛ خلاصه موجودی صندوق‌ها در بالا نمایش داده شده است.';return;}
+  data.transactions.forEach(item=>{const row=document.createElement('div');row.style.cssText='border-bottom:1px solid #eaecf0;padding:10px 2px';const type=item.source_type==='payment'?'پرداخت شارژ':item.source_type==='expense_disbursement'?'پرداخت هزینه':'گردش متفرقه';const direction=item.direction==='income'?'دریافت':'پرداخت';const fund=item.fund_code==='monthly'?'شارژ ماهانه':'شارژ مالکانه';const state=item.status==='verified'?'تأییدشده':item.status==='rejected'?'ردشده':'در انتظار بررسی';row.textContent=item.occurred_at+' | '+fund+' | '+direction+' | '+type+' | '+item.title+' | '+formatToman(item.amount)+' | '+item.method+' | '+state+' | ثبت‌کننده: '+(item.recorder_name||'—')+' | بررسی‌کننده: '+(item.reviewer_name||'—')+' | '+item.reference;output.append(row);});
   status.textContent=data.transactions.length+' گردش نمایش داده شد (حداکثر ۵۰۰ مورد).';
  }catch(e){status.textContent=e.message;}
 }
