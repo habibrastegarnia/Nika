@@ -72,3 +72,8 @@ test('v2 preview exposes separate monthly and ownership fund rate controls', () 
   assert.match(js, /saveFundRate\('owner'\)/);
   assert.match(js, /loadFinanceSettings/);
 });
+
+test('v2 preview includes monthly and ownership charge issuance controls',()=>{
+ assert.match(html,/v2ChargePanel/);assert.match(html,/v2ChargeFund/);assert.match(html,/v2ChargePeriod/);
+ assert.match(js,/charges\/preview/);assert.match(js,/charges\/issue/);assert.match(js,/currentChargePreview/);
+});
