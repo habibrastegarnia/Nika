@@ -92,3 +92,13 @@ The legacy application uses `Nika-main/migrations`. The fresh v2 schema lives in
 - Monthly charges are assigned to residents; ownership charges to owners. A membership must cover the entire calendar month. Units without a qualifying member are skipped and listed in preview.
 - Each liability belongs to the person responsible for that period and creates an append-only debit ledger entry. Replacing a member does not transfer historical liabilities.
 - Unique unit/fund/month charge keys prevent duplicate issuance. Endpoints are chair-only and use `DB_V2` exclusively. Payment recording and verification remain separate.
+
+
+## Payment recording and verification
+
+- `POST /api/v2/payments` lets a current owner or resident record a payment to their applicable fund. Recorded payments do not reduce liabilities.
+- `GET /api/v2/payments/me` returns personal payment history, allocations and billed/allocated totals.
+- `GET /api/v2/admin/payments?status=recorded` lists pending payments for chair and finance manager.
+- `POST /api/v2/admin/payments/{id}/verify` requires a reviewer other than the recorder. Verified payments are allocated oldest-liability-first to the same payer and fund. Excess remains as unallocated credit. A credit ledger entry is appended for the full verified amount.
+- `POST /api/v2/admin/payments/{id}/reject` rejects a pending payment with a required reason. Recorded/rejected payments do not create ledger credits.
+- All routes use `DB_V2` only. No Cloudflare D1 operation is performed by these code changes.
