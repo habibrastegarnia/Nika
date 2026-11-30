@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { authenticateV2, loadUserV2, sha256Hex } from '../src/auth-v2.js';
+import { authenticateV2, loadUserV2, sha256Hex, derivePasswordHashV2, verifyPasswordV2 } from '../src/auth-v2.js';
 
 const NOW = 1796000000;
 const nowIso = new Date(NOW * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -81,4 +81,26 @@ test('malformed token is rejected before any database access', async () => {
 test('revoked, expired or unknown session cannot authenticate', async () => {
   const token = 'Z'.repeat(40);
   assert.equal(await authenticateV2(fakeDb({ session: null }), token, NOW), null);
+});
+
+
+test('v2 password derivation verifies the correct password and rejects a wrong one', async () => {
+  const salt = '0123456789abcdef0123456789abcdef';
+  const password_hash = await derivePasswordHashV2('Correct horse battery staple!', salt, 100000);
+  const db = { prepare(sql) { return { bind(id) { return { async first() {
+    assert.match(sql, /password_iterations/);
+    assert.equal(id, 7);
+    return { password_hash, password_salt: salt, password_iterations: 100000, status: 'active' };
+  } }; } }; } };
+  assert.equal(await verifyPasswordV2(db, 7, 'Correct horse battery staple!'), true);
+  assert.equal(await verifyPasswordV2(db, 7, 'Wrong password'), false);
+});
+
+test('v2 password verifier refuses 600000 iterations before invoking WebCrypto', async () => {
+  const db = { prepare() { return { bind() { return { async first() {
+    return { password_hash: 'x'.repeat(43), password_salt: '0123456789abcdef',
+      password_iterations: 600000, status: 'active' };
+  } }; } }; } };
+  await assert.rejects(() => verifyPasswordV2(db, 7, 'some password'),
+    { name: 'RangeError', message: 'PASSWORD_ITERATIONS_UNSUPPORTED' });
 });
