@@ -501,3 +501,86 @@ export async function logoutAllSessionsV2(db, {
     .bind(ISO(nowSeconds), userId).run();
   return { user_id: userId, revoked_sessions: result?.meta?.changes || 0 };
 }
+
+
+// Bulk initial enrollment for the canonical 32-unit building. This is a
+// chair-only operation and creates only the owner/resident records supplied;
+// it never invents names, phone numbers, or missing occupants.
+export async function provisionBuildingMembersV2(db, {
+  actorUserId, members, nowSeconds = Math.floor(Date.now() / 1000)
+}) {
+  if (!Number.isSafeInteger(actorUserId) || actorUserId < 1 ||
+      !Array.isArray(members) || members.length < 1 || members.length > 64 ||
+      !Number.isSafeInteger(nowSeconds)) {
+    throw new TypeError('INVALID_BUILDING_ENROLLMENT');
+  }
+  const now = ISO(nowSeconds);
+  await assertCurrentChairV2(db, actorUserId, now);
+
+  const seen = new Set();
+  for (const member of members) {
+    if (!member || typeof member.unitCode !== 'string' || !/^([1-8])0[1-4]$/.test(member.unitCode) ||
+        !['owner', 'resident'].includes(member.relation) ||
+        typeof member.fullName !== 'string' || member.fullName.trim().length < 2 ||
+        member.fullName.trim().length > 120 ||
+        typeof member.mobile !== 'string' || !/^\d{8,15}$/.test(member.mobile)) {
+      throw new TypeError('INVALID_BUILDING_MEMBER');
+    }
+    const key = member.unitCode + ':' + member.relation;
+    if (seen.has(key)) throw new Error('DUPLICATE_UNIT_RELATION');
+    seen.add(key);
+  }
+
+  const unitRows = await db.prepare("SELECT id,code FROM units WHERE status='active' AND code IN (" +
+    members.map(() => '?').join(',') + ")").bind(...[...new Set(members.map(x => x.unitCode))]).all();
+  const unitIds = new Map((unitRows.results || []).map(x => [x.code, x.id]));
+  if ([...new Set(members.map(x => x.unitCode))].some(code => !unitIds.has(code))) {
+    throw new Error('UNIT_NOT_FOUND');
+  }
+  const roleRows = await db.prepare("SELECT id,code FROM roles WHERE is_assignable=1 AND code IN ('owner','resident')").all();
+  const roleIds = new Map((roleRows.results || []).map(x => [x.code, x.id]));
+  if (!roleIds.has('owner') || !roleIds.has('resident')) throw new Error('UNIT_ROLE_NOT_AVAILABLE');
+
+  const existing = await db.prepare(`SELECT u.code AS unit_code,m.relation
+    FROM unit_memberships m JOIN units u ON u.id=m.unit_id
+    WHERE m.valid_to IS NULL AND (${members.map(() => '(u.code=? AND m.relation=?)').join(' OR ')})`)
+    .bind(...members.flatMap(x => [x.unitCode, x.relation])).all();
+  const occupied = new Set((existing.results || []).map(x => x.unit_code + ':' + x.relation));
+  if (members.some(x => occupied.has(x.unitCode + ':' + x.relation))) {
+    throw new Error('CURRENT_UNIT_MEMBER_EXISTS');
+  }
+
+  const statements = [];
+  const publicIds = [];
+  for (const member of members) {
+    const salt = randomHexV2(32);
+    const passwordHash = await deriveInitialMobilePasswordHashV2(member.mobile, salt);
+    const publicId = randomHexV2(16);
+    publicIds.push(publicId);
+    statements.push(
+      db.prepare(`INSERT INTO users
+        (public_id,username,full_name,phone,password_hash,password_salt,password_iterations,
+         must_change_password,status,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,100000,0,'active',?,?)`)
+        .bind(publicId, member.unitCode, member.fullName.trim(), member.mobile, passwordHash, salt, now, now),
+      db.prepare(`INSERT INTO user_roles(user_id,role_id,granted_by,granted_at)
+        SELECT id,?,?,? FROM users WHERE public_id=?`)
+        .bind(roleIds.get(member.relation), actorUserId, now, publicId),
+      db.prepare(`INSERT INTO unit_memberships(unit_id,user_id,relation,valid_from,created_by,created_at)
+        SELECT ?,id,?,?,?,? FROM users WHERE public_id=?`)
+        .bind(unitIds.get(member.unitCode), member.relation, now, actorUserId, now, publicId)
+    );
+  }
+  const results = await db.batch(statements);
+  if (!Array.isArray(results) || results.length !== statements.length ||
+      results.some(result => !result?.meta?.changes)) {
+    throw new Error('BUILDING_ENROLLMENT_NOT_COMPLETED');
+  }
+  return {
+    created: members.length,
+    owners: members.filter(x => x.relation === 'owner').length,
+    residents: members.filter(x => x.relation === 'resident').length,
+    unit_codes: [...new Set(members.map(x => x.unitCode))],
+    must_change_password: false
+  };
+}
