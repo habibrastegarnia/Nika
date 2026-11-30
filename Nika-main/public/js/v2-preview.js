@@ -35,6 +35,8 @@ function showSession(user) {
   $('v2ChairTransferPanel').classList.toggle('v2-hide', !isChair);
   $('v2ReplacePanel').classList.toggle('v2-hide', !isChair);
   $('v2BuildingPanel').classList.toggle('v2-hide', !isChair);
+  $('v2FinancePanel').classList.toggle('v2-hide', !isChair);
+  if (isChair) loadFinanceSettings();
   if (isChair) loadBuildingProfile();
   if (isChair) loadRoleUsers();
 }
@@ -46,6 +48,7 @@ function showLogin(message = '') {
   $('v2ChairTransferPanel').classList.add('v2-hide');
   $('v2ReplacePanel').classList.add('v2-hide');
   $('v2BuildingPanel').classList.add('v2-hide');
+  $('v2FinancePanel').classList.add('v2-hide');
   form.classList.remove('v2-hide');
   errorBox.textContent = message;
 }
@@ -295,3 +298,54 @@ async function loadBuildingUnits() {
   } catch (error) { output.textContent = error.message; }
 }
 $('v2UnitsRefresh').addEventListener('click', loadBuildingUnits);
+
+
+function formatToman(value) {
+  return Number(value).toLocaleString('fa-IR') + ' تومان';
+}
+async function loadFinanceSettings() {
+  const output = $('v2FinanceStatus');
+  try {
+    const data = await request('/api/v2/admin/finance-settings');
+    const funds = data.funds || [];
+    const monthly = funds.find(x => x.code === 'monthly');
+    const owner = funds.find(x => x.code === 'owner');
+    if (monthly?.amount_per_unit) $('v2MonthlyRate').value = monthly.amount_per_unit;
+    if (owner?.amount_per_unit) $('v2OwnerRate').value = owner.amount_per_unit;
+    if (monthly?.valid_from) $('v2MonthlyFrom').value = monthly.valid_from;
+    if (owner?.valid_from) $('v2OwnerFrom').value = owner.valid_from;
+    const history = $('v2FinanceHistory');
+    history.replaceChildren();
+    funds.forEach(fund => {
+      const row = document.createElement('p');
+      row.textContent = (fund.title || fund.code) + ': ' +
+        (fund.amount_per_unit ? formatToman(fund.amount_per_unit) + ' از ' + fund.valid_from : 'هنوز نرخی ثبت نشده است');
+      history.append(row);
+    });
+    output.textContent = 'نرخ‌های ثبت‌شده بارگذاری شد. هر دو صندوق مستقل هستند.';
+  } catch (error) { output.textContent = error.message; }
+}
+async function saveFundRate(code) {
+  const monthly = code === 'monthly';
+  const amountInput = $(monthly ? 'v2MonthlyRate' : 'v2OwnerRate');
+  const dateInput = $(monthly ? 'v2MonthlyFrom' : 'v2OwnerFrom');
+  const button = $(monthly ? 'v2MonthlySave' : 'v2OwnerSave');
+  const output = $('v2FinanceStatus');
+  const amountPerUnit = Number(normalizeDigits(amountInput.value.trim()));
+  const validFrom = dateInput.value;
+  if (!Number.isSafeInteger(amountPerUnit) || amountPerUnit <= 0 || !validFrom) {
+    output.textContent = 'مبلغ مثبت و تاریخ شروع را وارد کنید.'; return;
+  }
+  if (!confirm('نرخ جدید از تاریخ انتخاب‌شده برای هر واحد ثبت شود؟ نرخ قبلی برای سوابق حفظ می‌شود.')) return;
+  button.disabled = true;
+  try {
+    await request('/api/v2/admin/finance-settings', { method: 'PUT', body: {
+      fundCode: code, amountPerUnit, validFrom
+    }});
+    output.textContent = 'نرخ جدید با موفقیت ثبت شد.';
+    await loadFinanceSettings();
+  } catch (error) { output.textContent = error.message; }
+  finally { button.disabled = false; }
+}
+$('v2MonthlySave').addEventListener('click', () => saveFundRate('monthly'));
+$('v2OwnerSave').addEventListener('click', () => saveFundRate('owner'));
