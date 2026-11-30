@@ -237,7 +237,7 @@ test('v2 payments require independent verification and allocate only to payer li
  try{
   const boot='/api/v2/admin/bootstrap';
   await handleAdminV2(request(boot,{method:'POST',bootstrap:true,body:{unitCode:'101',relation:'owner',fullName:'رئیس',mobile:'09120000001'}}),env,url(boot));
-  const login='/api/v2/auth/login',sign=async(password)=>{const r=await handleAuthV2(request(login,{method:'POST',body:{username:'101',password}}),env,url(login));return 'nika_v2_session='+r.headers.get('Set-Cookie').match(/nika_v2_session=([^;]+)/)[1];};
+  const login='/api/v2/auth/login',sign=async(password,username='101')=>{const r=await handleAuthV2(request(login,{method:'POST',body:{username,password}}),env,url(login));return 'nika_v2_session='+r.headers.get('Set-Cookie').match(/nika_v2_session=([^;]+)/)[1];};
   const chair=await sign('09120000001');
   const bulk='/api/v2/admin/users/bulk';
   await handleAdminV2(request(bulk,{method:'POST',cookie:chair,body:{members:[{unitCode:'101',relation:'resident',fullName:'ساکن یک',mobile:'09120000002'}]}}),env,url(bulk));
@@ -271,7 +271,7 @@ test('v2 expenses split equally, require independent chair approval, and create 
   await handleAdminV2(request('/api/v2/admin/users/bulk',{method:'POST',cookie:chair,body:{members:[{unitCode:'102',relation:'owner',fullName:'مالک دوم',mobile:'09120000003'},{unitCode:'102',relation:'resident',fullName:'ساکن دوم',mobile:'09120000004'}]}}),env,url('/api/v2/admin/users/bulk'));
   const managerId=(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000003'").bind().first()).id;
   await handleAdminV2(request('/api/v2/admin/roles',{method:'POST',cookie:chair,body:{userId:managerId,roleCode:'finance_manager'}}),env,url('/api/v2/admin/roles'));
-  const manager=await sign('09120000003');
+  const manager=await sign('09120000003','102');
   const create='/api/v2/admin/expenses';
   const created=await handleAdminV2(request(create,{method:'POST',cookie:manager,body:{fundCode:'monthly',title:'تعمیر پمپ',amount:1001,splitMethod:'equal'}}),env,url(create));
   assert.equal(created.status,201);const id=(await created.json()).expense.id;
