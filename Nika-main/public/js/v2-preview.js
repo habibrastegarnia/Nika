@@ -200,6 +200,7 @@ $('v2Bootstrap').addEventListener('submit', async event => {
       fullName: $('v2ChairName').value.trim(), mobile
     }});
     $('v2BootstrapToken').value = '';
+    $('v2Bootstrap').closest('details').classList.add('v2-hide');
     $('v2Username').value = unitCode; $('v2Password').value = mobile;
     error.textContent = 'حساب رئیس اولیه ساخته شد؛ اکنون وارد شوید.';
     error.style.color = '#16845b';
@@ -209,6 +210,10 @@ $('v2Bootstrap').addEventListener('submit', async event => {
   finally { button.disabled = false; }
 });
 (async () => {
+  try {
+    const setup = await request('/api/v2/admin/bootstrap/status');
+    if (setup.initialized) $('v2Bootstrap').closest('details').classList.add('v2-hide');
+  } catch {}
   try { const data = await call('/me'); showSession(data.user); }
   catch (error) { status.textContent = error.message; showLogin(error.message); }
 })();
