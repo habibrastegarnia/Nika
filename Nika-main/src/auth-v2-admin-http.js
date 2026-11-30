@@ -320,6 +320,7 @@ export async function handleAdminV2(request, env, url) {
 
   if (url.pathname === '/api/v2/admin/units' && request.method === 'GET') {
     if (!(user.roles || []).includes('chair')) throw err(403, 'CHAIR_REQUIRED', 'فقط رئیس فعلی هیئت‌مدیره مجاز است');
+    const now = new Date().toISOString().replace(/\\.\\d{3}Z$/, 'Z');
     const result = await env.DB_V2.prepare(`SELECT u.id,u.code,u.floor,u.area_sqm,u.status,
       (SELECT COUNT(*) FROM unit_memberships m WHERE m.unit_id=u.id AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>?)) AS member_count,
       (SELECT GROUP_CONCAT(x.full_name || CASE x.relation WHEN 'owner' THEN ' (مالک)' ELSE ' (ساکن)' END, '، ')
