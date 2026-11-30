@@ -64,7 +64,7 @@ function normalizeMember(member) {
 }
 
 export async function handleAdminV2(request, env, url) {
-  if (!url.pathname.startsWith('/api/v2/admin/')) return null;
+  if (!url.pathname.startsWith('/api/v2/admin/') && !['/api/v2/payments','/api/v2/payments/me'].includes(url.pathname)) return null;
   if (!env.DB_V2) throw err(503, 'V2_DATABASE_NOT_CONFIGURED', 'پایگاه داده مستقل نسخه آزمایشی هنوز متصل نشده است');
   if (!['GET', 'HEAD'].includes(request.method)) {
     if (request.headers.get('Origin') !== url.origin || request.headers.get('X-Nika-Client') !== '1') {
@@ -92,6 +92,61 @@ export async function handleAdminV2(request, env, url) {
 
   const user = await authenticateV2(env.DB_V2, cookieValue(request));
   if (!user) throw err(401, 'UNAUTHENTICATED', 'لطفاً وارد شوید');
+
+
+  if (request.method==='POST' && url.pathname==='/api/v2/payments') {
+    const body=await readJson(request,4096), fundCode=body.fundCode, amount=Number(body.amount), method=body.method;
+    const paidAt=typeof body.paidAt==='string'&&body.paidAt?body.paidAt:new Date().toISOString().replace(/\.\d{3}Z$/,'Z');
+    if(!['monthly','owner'].includes(fundCode)||!Number.isSafeInteger(amount)||amount<=0||amount>100000000000||!['cash','card','transfer','other'].includes(method)||!Number.isFinite(Date.parse(paidAt))) throw err(400,'INVALID_PAYMENT','مبلغ یا مشخصات پرداخت معتبر نیست');
+    const fund=await env.DB_V2.prepare("SELECT id,liable_relation FROM funds WHERE code=? AND is_active=1").bind(fundCode).first();
+    if(!fund) throw err(404,'FUND_NOT_FOUND','صندوق پیدا نشد');
+    const member=await env.DB_V2.prepare("SELECT 1 AS ok FROM unit_memberships WHERE user_id=? AND relation=? AND valid_to IS NULL LIMIT 1").bind(user.id,fund.liable_relation).first();
+    if(!member) throw err(403,'PAYMENT_RELATION_REQUIRED','عضویت فعال متناسب با نوع پرداخت لازم است');
+    const now=new Date().toISOString().replace(/\.\d{3}Z$/,'Z');
+    const result=await env.DB_V2.prepare("INSERT INTO payments(fund_id,payer_user_id,amount,method,paid_at,status,recorded_by,created_at) VALUES(?,?,?,?,?,'recorded',?,?)").bind(fund.id,user.id,amount,method,paidAt,user.id,now).run();
+    return reply({ok:true,payment:{id:result.meta.last_row_id,fundCode,amount,method,paidAt,status:'recorded'}},201);
+  }
+  if(request.method==='GET' && url.pathname==='/api/v2/payments/me'){
+    const rows=await env.DB_V2.prepare("SELECT p.id,f.code AS fund_code,p.amount,p.method,p.paid_at,p.status,p.created_at,COALESCE((SELECT SUM(a.amount) FROM payment_allocations a WHERE a.payment_id=p.id),0) AS allocated_amount FROM payments p JOIN funds f ON f.id=p.fund_id WHERE p.payer_user_id=? ORDER BY p.id DESC LIMIT 100").bind(user.id).all();
+    const balances=await env.DB_V2.prepare("SELECT f.code AS fund_code,COALESCE((SELECT SUM(l.amount) FROM charge_liabilities l JOIN charges c ON c.id=l.charge_id WHERE l.user_id=? AND c.fund_id=f.id),0) AS billed,COALESCE((SELECT SUM(a.amount) FROM payment_allocations a JOIN payments p ON p.id=a.payment_id WHERE p.payer_user_id=? AND p.fund_id=f.id AND p.status='verified'),0) AS allocated FROM funds f WHERE f.code IN ('monthly','owner') ORDER BY f.code").bind(user.id,user.id).all();
+    return reply({ok:true,payments:rows.results||[],balances:balances.results||[]});
+  }
+  if(request.method==='GET' && url.pathname==='/api/v2/admin/payments'){
+    if(!(user.roles||[]).some(x=>['chair','finance_manager'].includes(x))) throw err(403,'FINANCE_ROLE_REQUIRED','دسترسی مدیر مالی یا رئیس لازم است');
+    const state=url.searchParams.get('status')||'recorded';
+    if(!['recorded','verified','rejected'].includes(state)) throw err(400,'INVALID_PAYMENT_STATUS','وضعیت پرداخت معتبر نیست');
+    const rows=await env.DB_V2.prepare("SELECT p.id,p.amount,p.method,p.paid_at,p.status,u.full_name AS payer_name,u.username,f.code AS fund_code FROM payments p JOIN users u ON u.id=p.payer_user_id JOIN funds f ON f.id=p.fund_id WHERE p.status=? ORDER BY p.created_at,p.id LIMIT 200").bind(state).all();
+    return reply({ok:true,payments:rows.results||[]});
+  }
+  const verify=url.pathname.match(/^\/api\/v2\/admin\/payments\/(\d+)\/verify$/);
+  if(request.method==='POST'&&verify){
+    if(!(user.roles||[]).some(x=>['chair','finance_manager'].includes(x))) throw err(403,'FINANCE_ROLE_REQUIRED','دسترسی مدیر مالی یا رئیس لازم است');
+    const id=Number(verify[1]), payment=await env.DB_V2.prepare("SELECT id,fund_id,payer_user_id,amount,status,recorded_by FROM payments WHERE id=?").bind(id).first();
+    if(!payment) throw err(404,'PAYMENT_NOT_FOUND','پرداخت پیدا نشد');
+    if(payment.status!=='recorded') throw err(409,'PAYMENT_ALREADY_REVIEWED','پرداخت قبلاً بررسی شده است');
+    if(payment.recorded_by===user.id) throw err(403,'SELF_APPROVAL_FORBIDDEN','ثبت‌کننده نمی‌تواند پرداخت خودش را تأیید کند');
+    const liabilities=await env.DB_V2.prepare("SELECT l.id,l.amount-COALESCE((SELECT SUM(a.amount) FROM payment_allocations a WHERE a.liability_id=l.id),0) AS outstanding FROM charge_liabilities l JOIN charges c ON c.id=l.charge_id WHERE l.user_id=? AND c.fund_id=? AND l.amount>COALESCE((SELECT SUM(a.amount) FROM payment_allocations a WHERE a.liability_id=l.id),0) ORDER BY c.period,l.id").bind(payment.payer_user_id,payment.fund_id).all();
+    let remaining=payment.amount;const allocations=[];
+    for(const l of liabilities.results||[]){if(remaining<=0)break;const amount=Math.min(remaining,l.outstanding);if(amount>0){allocations.push({id:l.id,amount});remaining-=amount;}}
+    const now=new Date().toISOString().replace(/\.\d{3}Z$/,'Z'), statements=[];
+    for(const x of allocations) statements.push(env.DB_V2.prepare("INSERT INTO payment_allocations(payment_id,liability_id,amount,created_at) VALUES(?,?,?,?)").bind(id,x.id,x.amount,now));
+    statements.push(env.DB_V2.prepare("UPDATE payments SET status='verified',verified_by=?,verified_at=? WHERE id=? AND status='recorded'").bind(user.id,now,id));
+    statements.push(env.DB_V2.prepare("INSERT INTO ledger_entries(fund_id,subject_type,subject_id,entry_type,amount,ref_type,ref_id,memo,created_by,created_at) VALUES(?,'user',?,'credit',?,'payment',?,?,?,?)").bind(payment.fund_id,payment.payer_user_id,payment.amount,id,'تأیید پرداخت شماره '+id,user.id,now));
+    await env.DB_V2.batch(statements);
+    return reply({ok:true,paymentId:id,status:'verified',allocatedAmount:payment.amount-remaining,remainingCredit:remaining,allocations:allocations.length});
+  }
+  if(request.method==='POST'&&/^\/api\/v2\/admin\/payments\/\d+\/reject$/.test(url.pathname)){
+    if(!(user.roles||[]).some(x=>['chair','finance_manager'].includes(x))) throw err(403,'FINANCE_ROLE_REQUIRED','دسترسی مدیر مالی یا رئیس لازم است');
+    const id=Number(url.pathname.split('/')[5]),body=await readJson(request,2048),reason=typeof body.reason==='string'?body.reason.trim():'';
+    if(reason.length<3||reason.length>500) throw err(400,'REJECTION_REASON_REQUIRED','دلیل رد پرداخت لازم است');
+    const payment=await env.DB_V2.prepare("SELECT id,status,recorded_by FROM payments WHERE id=?").bind(id).first();
+    if(!payment) throw err(404,'PAYMENT_NOT_FOUND','پرداخت پیدا نشد');
+    if(payment.status!=='recorded') throw err(409,'PAYMENT_ALREADY_REVIEWED','پرداخت قبلاً بررسی شده است');
+    if(payment.recorded_by===user.id) throw err(403,'SELF_APPROVAL_FORBIDDEN','ثبت‌کننده نمی‌تواند پرداخت خودش را بررسی کند');
+    const now=new Date().toISOString().replace(/\.\d{3}Z$/,'Z');
+    await env.DB_V2.prepare("UPDATE payments SET status='rejected',verified_by=?,verified_at=?,override_reason=? WHERE id=? AND status='recorded'").bind(user.id,now,reason,id).run();
+    return reply({ok:true,paymentId:id,status:'rejected'});
+  }
 
   if (request.method === 'GET' && url.pathname === '/api/v2/admin/users') {
     if (!(user.roles || []).includes('chair')) {
