@@ -218,7 +218,10 @@ test('provisionUnitMemberV2 refuses a second current member for the same relatio
             async first() {
               if (sql.includes('FROM units')) return { id: 4 };
               if (sql.includes('FROM roles')) return { id: 5 };
-              if (sql.includes('FROM unit_memberships')) return { id: 88 };
+              if (sql.includes('FROM unit_memberships')) {
+                assert.match(sql, /valid_from<=\? AND \(valid_to IS NULL OR valid_to>\?\)/);
+                return { id: 88 };
+              }
               return null;
             }
           };

@@ -200,10 +200,9 @@ export async function provisionUnitMemberV2(db, {
     .bind(relation).first();
   if (!role) throw new Error('UNIT_ROLE_NOT_AVAILABLE');
 
-  const now = ISO(Math.floor(Date.now() / 1000));
   const current = await db.prepare(
-    'SELECT id FROM unit_memberships WHERE unit_id=? AND relation=? AND valid_from<=? AND (valid_to IS NULL OR valid_to>?)'
-  ).bind(unit.id, relation, now, now).first();
+    'SELECT id FROM unit_memberships WHERE unit_id=? AND relation=? AND valid_to IS NULL'
+  ).bind(unit.id, relation).first();
   if (current) throw new Error('CURRENT_UNIT_MEMBER_EXISTS');
 
   const salt = randomHexV2(32);
