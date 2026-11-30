@@ -22,7 +22,7 @@ These migrations define a fresh, isolated staging schema. They are not an upgrad
 - Do not apply to `nika-db` or `nika-staging`.
 - Do not bind these migrations to the production Worker.
 - Migrations 0001–0011 have passed the repository's in-memory SQLite schema workflow. This does not constitute a migration run against Cloudflare D1.
-- No D1 database, secret, or deployment has been created or changed.
+- No D1 database, secret, or deployment has been created or changed. The production deployment workflow is restricted to `main`; staging pushes do not deploy.
 - Bootstrap grant rows contain only SHA-256 hashes. Raw bootstrap secrets must remain outside D1 and must never be logged.
 
 ## Important implementation contract
@@ -53,4 +53,4 @@ The branch-level `wrangler.toml` currently still declares the existing `nika-sta
 
 ## Current application migration history
 
-The application already has an active, separate migration history in `Nika-main/migrations`. These fresh-schema files deliberately live in `Nika-main/migrations-v2` and must not be mixed into the existing migration runner. The active preview Worker still references the legacy `nika-staging` database; do not use it for this fresh-schema set.
+The application already has an active, separate migration history in `Nika-main/migrations`. These fresh-schema files deliberately live in `Nika-main/migrations-v2` and must not be mixed into the existing migration runner. The staging branch config still references production `nika-db`; do not use it for this fresh-schema set or deploy this branch until isolated Worker/D1 configuration is prepared.
