@@ -580,6 +580,48 @@ export async function handleAdminV2(request, env, url) {
     return reply({ok:true,transactionId:id,status:'rejected'});
   }
 
+
+  if (request.method === 'GET' && url.pathname === '/api/v2/admin/cash-ledger') {
+    if (!(user.roles || []).some(x => ['chair','finance_manager'].includes(x))) throw err(403,'FINANCE_ROLE_REQUIRED','دسترسی مالی لازم است');
+    const from=url.searchParams.get('from')||'0001-01-01';
+    const to=url.searchParams.get('to')||'9999-12-31';
+    const fundCode=url.searchParams.get('fundCode')||'all';
+    const direction=url.searchParams.get('direction')||'all';
+    const state=url.searchParams.get('status')||'all';
+    if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(from)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(to)||from>to||
+       !['all','monthly','owner'].includes(fundCode)||!['all','income','withdrawal'].includes(direction)||
+       !['all','verified','rejected','recorded'].includes(state)) throw err(400,'INVALID_LEDGER_FILTER','فیلترهای دفتر گردش معتبر نیست');
+    const rows=await env.DB_V2.prepare(`
+      SELECT * FROM (
+        SELECT p.id,'payment' AS source_type,'income' AS direction,
+          'پرداخت شارژ' AS title,p.amount,p.method,p.paid_at AS occurred_at,p.status,
+          f.code AS fund_code,creator.full_name AS recorder_name,reviewer.full_name AS reviewer_name,
+          'پرداخت شماره '||p.id AS reference
+        FROM payments p JOIN funds f ON f.id=p.fund_id
+        JOIN users creator ON creator.id=p.recorded_by
+        LEFT JOIN users reviewer ON reviewer.id=p.verified_by
+        UNION ALL
+        SELECT d.id,'expense_disbursement','withdrawal',e.title,d.amount,d.method,d.paid_at,d.status,
+          f.code,creator.full_name,reviewer.full_name,'پرداخت هزینه شماره '||d.id
+        FROM expense_disbursements d JOIN expenses e ON e.id=d.expense_id
+        JOIN funds f ON f.id=e.fund_id JOIN users creator ON creator.id=d.recorded_by
+        LEFT JOIN users reviewer ON reviewer.id=d.verified_by
+        UNION ALL
+        SELECT t.id,'miscellaneous',t.direction,t.title,t.amount,t.method,t.occurred_at,t.status,
+          f.code,creator.full_name,reviewer.full_name,'گردش متفرقه شماره '||t.id
+        FROM fund_cash_transactions t JOIN funds f ON f.id=t.fund_id
+        JOIN users creator ON creator.id=t.recorded_by
+        LEFT JOIN users reviewer ON reviewer.id=t.reviewed_by
+      ) ledger
+      WHERE date(occurred_at) BETWEEN date(?) AND date(?)
+        AND (?='all' OR fund_code=?)
+        AND (?='all' OR direction=?)
+        AND (?='all' OR status=?)
+      ORDER BY occurred_at DESC,id DESC LIMIT 500
+    `).bind(from,to,fundCode,fundCode,direction,direction,state,state).all();
+    return reply({ok:true,from,to,fundCode,direction,status:state,transactions:rows.results||[]});
+  }
+
   if (request.method === 'GET' && url.pathname === '/api/v2/admin/reports/financial') {
     if (!(user.roles || []).some(x => ['chair', 'finance_manager'].includes(x))) {
       throw err(403, 'FINANCE_ROLE_REQUIRED', 'دسترسی مالی لازم است');
