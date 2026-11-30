@@ -64,7 +64,7 @@ function normalizeMember(member) {
 }
 
 export async function handleAdminV2(request, env, url) {
-  if (!url.pathname.startsWith('/api/v2/admin/') && !['/api/v2/payments','/api/v2/payments/me'].includes(url.pathname)) return null;
+  if (!url.pathname.startsWith('/api/v2/admin/') && !['/api/v2/payments','/api/v2/payments/me','/api/v2/requests','/api/v2/messages','/api/v2/notices','/api/v2/rules','/api/v2/resolutions'].includes(url.pathname)) return null;
   if (!env.DB_V2) throw err(503, 'V2_DATABASE_NOT_CONFIGURED', 'پایگاه داده مستقل نسخه آزمایشی هنوز متصل نشده است');
   if (!['GET', 'HEAD'].includes(request.method)) {
     if (request.headers.get('Origin') !== url.origin || request.headers.get('X-Nika-Client') !== '1') {
@@ -931,6 +931,117 @@ export async function handleAdminV2(request, env, url) {
       }
     }
     return reply({ok:true,from,to,fundCode,funds,accounts});
+  }
+
+
+  const roles=user.roles||[];
+  const manager=roles.some(x=>['chair','board_member','exec_manager'].includes(x));
+  const canManageRequests=manager||roles.includes('finance_manager');
+  const stamp=()=>new Date().toISOString().replace(/\\.\\d{3}Z$/,'Z');
+
+  if(url.pathname==='/api/v2/requests'&&request.method==='POST'){
+    const body=await readJson(request,8192),title=typeof body.title==='string'?body.title.trim():'',detail=typeof body.body==='string'?body.body.trim():'';
+    const category=body.category||'other',kind=body.kind||'request',membership=(user.unit_memberships||[])[0];
+    if(title.length<3||title.length>160||detail.length>4000||!['service','financial','complaint','other'].includes(category)||!['request','suggestion'].includes(kind))throw err(400,'INVALID_REQUEST','عنوان، شرح یا دسته‌بندی درخواست معتبر نیست');
+    if(!membership)throw err(403,'UNIT_MEMBERSHIP_REQUIRED','برای ثبت درخواست باید عضویت فعال واحد داشته باشید');
+    const now=stamp(),insert=await env.DB_V2.prepare("INSERT INTO requests(user_id,title,body,category,kind,unit_id,board_requested,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)")
+      .bind(user.id,title,detail,category,kind,membership.unit_id,body.boardRequested?1:0,now,now).run();
+    return reply({ok:true,request:{id:insert.meta.last_row_id,title,category,kind,status:'open',unitCode:membership.unit_code,boardRequested:!!body.boardRequested,createdAt:now}},201);
+  }
+  if(url.pathname==='/api/v2/requests'&&request.method==='GET'){
+    const rows=canManageRequests
+      ? await env.DB_V2.prepare(`SELECT r.*,u.full_name AS sender_name,un.code AS unit_code,a.full_name AS assignee_name FROM requests r JOIN users u ON u.id=r.user_id LEFT JOIN units un ON un.id=r.unit_id LEFT JOIN users a ON a.id=r.assigned_to ORDER BY r.created_at DESC,r.id DESC LIMIT 300`).all()
+      : await env.DB_V2.prepare(`SELECT r.*,u.full_name AS sender_name,un.code AS unit_code,a.full_name AS assignee_name FROM requests r JOIN users u ON u.id=r.user_id LEFT JOIN units un ON un.id=r.unit_id LEFT JOIN users a ON a.id=r.assigned_to WHERE r.user_id=? ORDER BY r.created_at DESC,r.id DESC LIMIT 100`).bind(user.id).all();
+    return reply({ok:true,requests:rows.results||[]});
+  }
+  const requestMatch=url.pathname.match(/^\\/api\\/v2\\/admin\\/requests\\/(\\d+)$/);
+  if(requestMatch&&request.method==='PATCH'){
+    if(!canManageRequests)throw err(403,'REQUEST_MANAGER_REQUIRED','دسترسی مدیریت درخواست‌ها لازم است');
+    const id=Number(requestMatch[1]),body=await readJson(request,4096),item=await env.DB_V2.prepare('SELECT id FROM requests WHERE id=?').bind(id).first();
+    if(!item)throw err(404,'REQUEST_NOT_FOUND','درخواست پیدا نشد');
+    const status=body.status,hasStatus=status!==undefined,hasResponse=body.response!==undefined,hasAssignee=body.assignedTo!==undefined;
+    if((hasStatus&&!['open','in_progress','done','rejected'].includes(status))||(hasResponse&&(typeof body.response!=='string'||body.response.length>2000))||(hasAssignee&&body.assignedTo!==null&&(!Number.isSafeInteger(Number(body.assignedTo))||Number(body.assignedTo)<=0)))throw err(400,'INVALID_REQUEST_UPDATE','اطلاعات پیگیری درخواست معتبر نیست');
+    if(!hasStatus&&!hasResponse&&!hasAssignee)throw err(400,'EMPTY_REQUEST_UPDATE','تغییری برای ثبت ارسال نشده است');
+    const assignee=hasAssignee&&body.assignedTo!==null?await env.DB_V2.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(Number(body.assignedTo)).first():null;
+    if(hasAssignee&&body.assignedTo!==null&&!assignee)throw err(400,'INVALID_ASSIGNEE','مسئول انتخاب‌شده معتبر نیست');
+    await env.DB_V2.prepare('UPDATE requests SET status=COALESCE(?,status),response=COALESCE(?,response),assigned_to=CASE WHEN ?=1 THEN ? ELSE assigned_to END,updated_at=? WHERE id=?')
+      .bind(hasStatus?status:null,hasResponse?body.response:null,hasAssignee?1:0,hasAssignee&&body.assignedTo!==null?Number(body.assignedTo):null,stamp(),id).run();
+    return reply({ok:true,requestId:id});
+  }
+
+  if(url.pathname==='/api/v2/messages'&&request.method==='POST'){
+    const body=await readJson(request,4096),recipientId=Number(body.recipientId),message=typeof body.body==='string'?body.body.trim():'';
+    if(!Number.isSafeInteger(recipientId)||recipientId<=0||message.length<1||message.length>3000)throw err(400,'INVALID_MESSAGE','گیرنده یا متن پیام معتبر نیست');
+    const recipient=await env.DB_V2.prepare("SELECT u.id FROM users u WHERE u.id=? AND u.status='active' AND (EXISTS(SELECT 1 FROM chair_tenures c WHERE c.user_id=u.id AND c.ended_at IS NULL) OR EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id AND ur.revoked_at IS NULL AND r.code IN ('board_member','exec_manager','finance_manager')))").bind(recipientId).first();
+    if(!recipient)throw err(400,'INVALID_MESSAGE_RECIPIENT','پیام فقط به یکی از مدیران فعال ساختمان ارسال می‌شود');
+    if(recipientId===user.id)throw err(400,'INVALID_MESSAGE_RECIPIENT','ارسال پیام به خودتان مجاز نیست');
+    const now=stamp(),insert=await env.DB_V2.prepare('INSERT INTO messages(sender_id,recipient_id,body,board_requested,created_at) VALUES(?,?,?,?,?)').bind(user.id,recipientId,message,body.boardRequested?1:0,now).run();
+    return reply({ok:true,message:{id:insert.meta.last_row_id,recipientId,boardRequested:!!body.boardRequested,createdAt:now}},201);
+  }
+  if(url.pathname==='/api/v2/messages'&&request.method==='GET'){
+    const box=url.searchParams.get('box')||'inbox';
+    if(!['inbox','sent','all'].includes(box))throw err(400,'INVALID_MESSAGE_BOX','صندوق پیام معتبر نیست');
+    const where=box==='inbox'?'m.recipient_id=?':box==='sent'?'m.sender_id=?':'(m.sender_id=? OR m.recipient_id=?)';
+    const bind=box==='all'?[user.id,user.id]:[user.id];
+    const rows=await env.DB_V2.prepare(`SELECT m.id,m.sender_id,m.recipient_id,m.body,m.board_requested,m.board_approved_at,m.read_at,m.created_at,s.full_name AS sender_name,r.full_name AS recipient_name FROM messages m JOIN users s ON s.id=m.sender_id JOIN users r ON r.id=m.recipient_id WHERE ${where} ORDER BY m.created_at DESC,m.id DESC LIMIT 200`).bind(...bind).all();
+    return reply({ok:true,box,messages:rows.results||[]});
+  }
+  const approveBoard=url.pathname.match(/^\\/api\\/v2\\/admin\\/messages\\/(\\d+)\\/board-approve$/);
+  if(approveBoard&&request.method==='POST'){
+    if(!manager)throw err(403,'BOARD_APPROVAL_REQUIRED','تأیید انتشار پیام فقط با مدیران مجاز است');
+    const id=Number(approveBoard[1]),item=await env.DB_V2.prepare('SELECT id,board_requested,board_approved_by FROM messages WHERE id=?').bind(id).first();
+    if(!item)throw err(404,'MESSAGE_NOT_FOUND','پیام پیدا نشد');
+    if(!item.board_requested)throw err(409,'BOARD_NOT_REQUESTED','فرستنده درخواست انتشار در تابلو نداده است');
+    if(item.board_approved_by)throw err(409,'BOARD_ALREADY_APPROVED','این پیام قبلاً برای تابلو تأیید شده است');
+    await env.DB_V2.prepare('UPDATE messages SET board_approved_by=?,board_approved_at=? WHERE id=? AND board_approved_by IS NULL').bind(user.id,stamp(),id).run();
+    return reply({ok:true,messageId:id,boardApproved:true});
+  }
+  if(url.pathname==='/api/v2/notices'&&request.method==='GET'){
+    const rows=await env.DB_V2.prepare(`SELECT id,title,body,kind,created_at,created_by,'notice' AS source FROM notices WHERE audience='all'
+      UNION ALL SELECT m.id,'پیام منتشرشده در تابلو',m.body,'resident_message',m.board_approved_at,m.board_approved_by,'message' FROM messages m WHERE m.board_requested=1 AND m.board_approved_by IS NOT NULL
+      ORDER BY created_at DESC LIMIT 100`).all();
+    return reply({ok:true,notices:rows.results||[]});
+  }
+  if(url.pathname==='/api/v2/notices'&&request.method==='POST'){
+    if(!manager)throw err(403,'NOTICE_MANAGER_REQUIRED','انتشار اطلاعیه فقط با مدیران مجاز است');
+    const body=await readJson(request,8192),title=typeof body.title==='string'?body.title.trim():'',detail=typeof body.body==='string'?body.body.trim():'';
+    if(title.length<3||title.length>160||detail.length<1||detail.length>5000)throw err(400,'INVALID_NOTICE','عنوان یا متن اطلاعیه معتبر نیست');
+    const now=stamp(),insert=await env.DB_V2.prepare('INSERT INTO notices(title,body,audience,kind,created_by,created_at,pinned) VALUES(?,?,?,?,?,?,?)').bind(title,detail,'all','general',user.id,now,body.pinned?1:0).run();
+    return reply({ok:true,noticeId:insert.meta.last_row_id},201);
+  }
+  if(url.pathname==='/api/v2/rules'&&request.method==='GET'){
+    const rows=await env.DB_V2.prepare('SELECT id,title,body,created_at,updated_at FROM rules WHERE is_active=1 ORDER BY created_at DESC,id DESC').all();
+    return reply({ok:true,rules:rows.results||[]});
+  }
+  if(url.pathname==='/api/v2/rules'&&request.method==='POST'){
+    if(!roles.some(x=>['chair','board_member'].includes(x)))throw err(403,'BOARD_ROLE_REQUIRED','ثبت مقررات فقط با رئیس یا عضو هیئت‌مدیره مجاز است');
+    const body=await readJson(request,8192),title=typeof body.title==='string'?body.title.trim():'',detail=typeof body.body==='string'?body.body.trim():'';
+    if(title.length<3||title.length>160||detail.length<1||detail.length>5000)throw err(400,'INVALID_RULE','عنوان یا متن مقررات معتبر نیست');
+    const now=stamp(),insert=await env.DB_V2.prepare('INSERT INTO rules(title,body,created_by,created_at,updated_at) VALUES(?,?,?,?,?)').bind(title,detail,user.id,now,now).run();
+    return reply({ok:true,ruleId:insert.meta.last_row_id},201);
+  }
+  if(url.pathname==='/api/v2/resolutions'&&request.method==='GET'){
+    const rows=await env.DB_V2.prepare('SELECT r.*,u.full_name AS responsible_name FROM resolutions r LEFT JOIN users u ON u.id=r.responsible_user_id ORDER BY r.meeting_date DESC,r.id DESC LIMIT 200').all();
+    return reply({ok:true,resolutions:rows.results||[]});
+  }
+  if(url.pathname==='/api/v2/resolutions'&&request.method==='POST'){
+    if(!roles.some(x=>['chair','board_member'].includes(x)))throw err(403,'BOARD_ROLE_REQUIRED','ثبت مصوبه فقط با رئیس یا عضو هیئت‌مدیره مجاز است');
+    const body=await readJson(request,8192),title=typeof body.title==='string'?body.title.trim():'',detail=typeof body.body==='string'?body.body.trim():'',meetingDate=body.meetingDate||'';
+    if(title.length<3||title.length>160||detail.length<1||detail.length>5000||!/^\\d{4}-\\d{2}-\\d{2}$/.test(meetingDate))throw err(400,'INVALID_RESOLUTION','عنوان، متن یا تاریخ جلسه معتبر نیست');
+    const responsible=body.responsibleUserId?await env.DB_V2.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(Number(body.responsibleUserId)).first():null;
+    if(body.responsibleUserId&&!responsible)throw err(400,'INVALID_RESPONSIBLE','مسئول مصوبه معتبر نیست');
+    const due=body.dueDate||null;if(due!==null&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(due))throw err(400,'INVALID_DUE_DATE','مهلت مصوبه معتبر نیست');
+    const now=stamp(),insert=await env.DB_V2.prepare('INSERT INTO resolutions(meeting_date,title,body,responsible_user_id,due_date,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)').bind(meetingDate,title,detail,responsible?responsible.id:null,due,user.id,now,now).run();
+    return reply({ok:true,resolutionId:insert.meta.last_row_id},201);
+  }
+  const resolutionMatch=url.pathname.match(/^\\/api\\/v2\\/resolutions\\/(\\d+)$/);
+  if(resolutionMatch&&request.method==='PATCH'){
+    if(!roles.some(x=>['chair','board_member'].includes(x)))throw err(403,'BOARD_ROLE_REQUIRED','به‌روزرسانی مصوبه فقط با رئیس یا عضو هیئت‌مدیره مجاز است');
+    const id=Number(resolutionMatch[1]),body=await readJson(request,4096),status=body.status;
+    if(!['open','in_progress','done','cancelled'].includes(status))throw err(400,'INVALID_RESOLUTION_STATUS','وضعیت مصوبه معتبر نیست');
+    const item=await env.DB_V2.prepare('SELECT id FROM resolutions WHERE id=?').bind(id).first();if(!item)throw err(404,'RESOLUTION_NOT_FOUND','مصوبه پیدا نشد');
+    await env.DB_V2.prepare('UPDATE resolutions SET status=?,updated_at=? WHERE id=?').bind(status,stamp(),id).run();
+    return reply({ok:true,resolutionId:id,status});
   }
 
   throw err(404, 'NOT_FOUND', 'مسیر پیدا نشد');
