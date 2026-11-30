@@ -196,7 +196,7 @@ test('v2 finance rates are chair-managed, isolated, and preserve previous effect
     assert.equal(rates.find(x=>x.amount_per_unit===2500000).valid_to,'2027-01-01');
     const ownerRate=await handleAdminV2(request(path,{method:'PUT',cookie,body:{
       fundCode:'owner',amountPerUnit:10000000,validFrom:'2026-12-01'
-    }),env,url(path));
+    }}),env,url(path));
     assert.equal(ownerRate.status,201);
     assert.equal((await ownerRate.json()).rates[0].amount_per_unit,10000000);
   } finally { DB_V2.raw.close(); }
