@@ -177,12 +177,12 @@ export async function provisionUnitMemberV2(db, {
   unitCode, relation, fullName, mobile, createdBy = null,
   validFrom = ISO(Math.floor(Date.now() / 1000))
 }) {
-  if (typeof unitCode !== 'string' || !/^\\d{3}$/.test(unitCode) ||
+  if (typeof unitCode !== 'string' || !/^\d{3}$/.test(unitCode) ||
       !['owner', 'resident'].includes(relation) ||
       typeof fullName !== 'string' || fullName.trim().length < 2 || fullName.trim().length > 120 ||
-      typeof mobile !== 'string' || !/^\\d{8,15}$/.test(mobile) ||
+      typeof mobile !== 'string' || !/^\d{8,15}$/.test(mobile) ||
       (createdBy !== null && (!Number.isSafeInteger(createdBy) || createdBy < 1)) ||
-      typeof validFrom !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$/.test(validFrom)) {
+      typeof validFrom !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(validFrom)) {
     throw new TypeError('INVALID_UNIT_MEMBER');
   }
 
