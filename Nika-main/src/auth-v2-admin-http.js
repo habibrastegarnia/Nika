@@ -378,7 +378,9 @@ export async function handleAdminV2(request, env, url) {
 
   if(url.pathname==='/api/v2/admin/expenses' && request.method==='GET'){
     if(!(user.roles||[]).some(x=>['chair','finance_manager'].includes(x)))throw err(403,'FINANCE_ROLE_REQUIRED','دسترسی مالی لازم است');
-    const rows=await env.DB_V2.prepare("SELECT e.id,e.title,e.total_amount,e.split_method,e.status,e.created_at,f.code AS fund_code,u.full_name AS creator_name FROM expenses e JOIN funds f ON f.id=e.fund_id JOIN users u ON u.id=e.created_by ORDER BY e.id DESC LIMIT 100").bind().all();
+    const rows=await env.DB_V2.prepare("SELECT e.id,e.title,e.total_amount,e.split_method,e.status,e.created_at,f.code AS fund_code,u.full_name AS creator_name,
+      COALESCE((SELECT SUM(d.amount) FROM expense_disbursements d WHERE d.expense_id=e.id AND d.status='verified'),0) AS disbursed_amount
+      FROM expenses e JOIN funds f ON f.id=e.fund_id JOIN users u ON u.id=e.created_by ORDER BY e.id DESC LIMIT 100").bind().all();
     return reply({ok:true,expenses:rows.results||[]});
   }
   if(url.pathname==='/api/v2/admin/expenses' && request.method==='POST'){
@@ -443,6 +445,53 @@ export async function handleAdminV2(request, env, url) {
     return reply({ok:true,expenseId:id,status:'rejected'});
   }
 
+
+
+  if(request.method==='POST' && /^\/api\/v2\/admin\/expenses\/\d+\/disbursements$/.test(url.pathname)){
+    if(!(user.roles||[]).some(x=>['chair','finance_manager'].includes(x)))throw err(403,'FINANCE_ROLE_REQUIRED','دسترسی مالی لازم است');
+    const id=Number(url.pathname.split('/')[5]),body=await readJson(request,4096);
+    const amount=Number(body.amount),method=body.method,paidAt=typeof body.paidAt==='string'&&body.paidAt?body.paidAt:new Date().toISOString().replace(/\.\d{3}Z$/,'Z');
+    if(!Number.isSafeInteger(amount)||amount<=0||amount>100000000000||!['cash','card','transfer','other'].includes(method)||!Number.isFinite(Date.parse(paidAt)))throw err(400,'INVALID_DISBURSEMENT','مبلغ یا مشخصات پرداخت هزینه معتبر نیست');
+    const expense=await env.DB_V2.prepare("SELECT id,total_amount,status FROM expenses WHERE id=?").bind(id).first();
+    if(!expense)throw err(404,'EXPENSE_NOT_FOUND','هزینه پیدا نشد');
+    if(expense.status!=='approved')throw err(409,'EXPENSE_NOT_APPROVED','ابتدا باید هزینه تأیید شود');
+    const totals=await env.DB_V2.prepare("SELECT COALESCE(SUM(amount),0) AS total FROM expense_disbursements WHERE expense_id=? AND status<>'rejected'").bind(id).first();
+    if(amount>expense.total_amount-Number(totals.total||0))throw err(409,'DISBURSEMENT_EXCEEDS_REMAINING','مبلغ پرداخت از مانده پرداخت‌نشده هزینه بیشتر است');
+    const now=new Date().toISOString().replace(/\.\d{3}Z$/,'Z');
+    const inserted=await env.DB_V2.prepare("INSERT INTO expense_disbursements(expense_id,amount,method,paid_at,status,recorded_by,created_at) VALUES(?,?,?,?,'recorded',?,?)").bind(id,amount,method,paidAt,user.id,now).run();
+    return reply({ok:true,disbursement:{id:inserted.meta.last_row_id,expenseId:id,amount,method,paidAt,status:'recorded'}},201);
+  }
+  if(request.method==='GET' && url.pathname==='/api/v2/admin/disbursements'){
+    if(!(user.roles||[]).some(x=>['chair','finance_manager'].includes(x)))throw err(403,'FINANCE_ROLE_REQUIRED','دسترسی مالی لازم است');
+    const status=url.searchParams.get('status')||'recorded';
+    if(!['recorded','verified','rejected'].includes(status))throw err(400,'INVALID_DISBURSEMENT_STATUS','وضعیت پرداخت هزینه معتبر نیست');
+    const rows=await env.DB_V2.prepare("SELECT d.id,d.expense_id,d.amount,d.method,d.paid_at,d.status,e.title,e.fund_id,f.code AS fund_code,creator.full_name AS recorder_name FROM expense_disbursements d JOIN expenses e ON e.id=d.expense_id JOIN funds f ON f.id=e.fund_id JOIN users creator ON creator.id=d.recorded_by WHERE d.status=? ORDER BY d.created_at,d.id LIMIT 200").bind(status).all();
+    return reply({ok:true,disbursements:rows.results||[]});
+  }
+  const verifyDisbursement=url.pathname.match(/^\/api\/v2\/admin\/disbursements\/(\d+)\/verify$/);
+  if(request.method==='POST'&&verifyDisbursement){
+    if(!(user.roles||[]).includes('chair'))throw err(403,'CHAIR_REQUIRED','تأیید پرداخت واقعی هزینه فقط با رئیس هیئت‌مدیره است');
+    const id=Number(verifyDisbursement[1]),d=await env.DB_V2.prepare("SELECT id,recorded_by,status FROM expense_disbursements WHERE id=?").bind(id).first();
+    if(!d)throw err(404,'DISBURSEMENT_NOT_FOUND','پرداخت هزینه پیدا نشد');
+    if(d.status!=='recorded')throw err(409,'DISBURSEMENT_ALREADY_REVIEWED','پرداخت هزینه قبلاً بررسی شده است');
+    if(d.recorded_by===user.id)throw err(403,'SELF_APPROVAL_FORBIDDEN','ثبت‌کننده نمی‌تواند پرداخت هزینه را تأیید کند');
+    const now=new Date().toISOString().replace(/\.\d{3}Z$/,'Z');
+    await env.DB_V2.prepare("UPDATE expense_disbursements SET status='verified',verified_by=?,verified_at=? WHERE id=? AND status='recorded'").bind(user.id,now,id).run();
+    return reply({ok:true,disbursementId:id,status:'verified'});
+  }
+  const rejectDisbursement=url.pathname.match(/^\/api\/v2\/admin\/disbursements\/(\d+)\/reject$/);
+  if(request.method==='POST'&&rejectDisbursement){
+    if(!(user.roles||[]).includes('chair'))throw err(403,'CHAIR_REQUIRED','رد پرداخت واقعی هزینه فقط با رئیس هیئت‌مدیره است');
+    const id=Number(rejectDisbursement[1]),body=await readJson(request,2048),reason=typeof body.reason==='string'?body.reason.trim():'';
+    if(reason.length<3||reason.length>500)throw err(400,'REJECTION_REASON_REQUIRED','دلیل رد پرداخت هزینه را وارد کنید');
+    const d=await env.DB_V2.prepare("SELECT id,recorded_by,status FROM expense_disbursements WHERE id=?").bind(id).first();
+    if(!d)throw err(404,'DISBURSEMENT_NOT_FOUND','پرداخت هزینه پیدا نشد');
+    if(d.status!=='recorded')throw err(409,'DISBURSEMENT_ALREADY_REVIEWED','پرداخت هزینه قبلاً بررسی شده است');
+    if(d.recorded_by===user.id)throw err(403,'SELF_APPROVAL_FORBIDDEN','ثبت‌کننده نمی‌تواند پرداخت هزینه را بررسی کند');
+    const now=new Date().toISOString().replace(/\.\d{3}Z$/,'Z');
+    await env.DB_V2.prepare("UPDATE expense_disbursements SET status='rejected',verified_by=?,verified_at=?,override_reason=? WHERE id=? AND status='recorded'").bind(user.id,now,reason,id).run();
+    return reply({ok:true,disbursementId:id,status:'rejected'});
+  }
 
   if (request.method === 'GET' && url.pathname === '/api/v2/admin/reports/financial') {
     if (!(user.roles || []).some(x => ['chair', 'finance_manager'].includes(x))) {
@@ -526,6 +575,15 @@ export async function handleAdminV2(request, env, url) {
         debtorCount:list.filter(x=>x.balance>0).length,
         creditorCount:list.filter(x=>x.balance<0).length};
     });
+    for(const fund of funds){
+      const cash=await env.DB_V2.prepare(`
+        SELECT
+          COALESCE((SELECT SUM(amount) FROM payments WHERE fund_id=(SELECT id FROM funds WHERE code=?) AND status='verified' AND date(paid_at) BETWEEN date(?) AND date(?)),0) AS cash_in,
+          COALESCE((SELECT SUM(d.amount) FROM expense_disbursements d JOIN expenses e ON e.id=d.expense_id WHERE e.fund_id=(SELECT id FROM funds WHERE code=?) AND d.status='verified' AND date(d.paid_at) BETWEEN date(?) AND date(?)),0) AS cash_out
+      `).bind(fund.fundCode,from,to,fund.fundCode,from,to).first();
+      fund.cashIn=Number(cash.cash_in||0);fund.cashOut=Number(cash.cash_out||0);
+      fund.cashMovement=fund.cashIn-fund.cashOut;
+    }
     return reply({ok:true,from,to,fundCode,funds,accounts});
   }
 
