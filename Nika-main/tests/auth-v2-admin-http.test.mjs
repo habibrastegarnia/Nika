@@ -409,6 +409,12 @@ test('v2 miscellaneous fund cash transactions require finance manager entry and 
   assert.equal(fund.expenseCashOut,0);assert.equal(fund.otherCashOut,2000);
   assert.equal(fund.cashIn,5000);assert.equal(fund.cashOut,2000);assert.equal(fund.cashMovement,3000);
   assert.equal(fund.cashBalance,13000);
+  const ledgerPath='/api/v2/admin/cash-ledger?from=2026-01-01&to=2026-01-31&fundCode=monthly';
+  const ledger=await handleAdminV2(request(ledgerPath,{cookie:chair}),env,new URL('https://preview.example'+ledgerPath));
+  const summary=(await ledger.json()).cashSummary[0];
+  assert.equal(summary.openingBalance,10000);assert.equal(summary.openingDate,'2026-01-01');
+  assert.equal(summary.otherIn,5000);assert.equal(summary.otherOut,2000);
+  assert.equal(summary.periodMovement,3000);assert.equal(summary.closingBalance,13000);
  }finally{DB_V2.raw.close();}
 });
 
@@ -439,6 +445,10 @@ test('v2 cash ledger unifies verified and rejected cash records with filters and
   assert.equal(rows.length,2);
   assert.deepEqual(rows.map(x=>x.source_type).sort(),['expense_disbursement','miscellaneous']);
   assert.ok(rows.every(x=>x.status==='verified'&&x.fund_code==='monthly'));
+   const ledgerData=await ledger.clone().json();
+   const cash=ledgerData.cashSummary[0];
+   assert.equal(cash.missingOpening,true);assert.equal(cash.openingBalance,null);assert.equal(cash.closingBalance,null);
+   assert.equal(cash.otherIn,2500);assert.equal(cash.expenseOut,700);assert.equal(cash.periodMovement,1800);
   const income=await handleAdminV2(request(ledgerPath+'&direction=income',{cookie:chair}),env,new URL('https://preview.example'+ledgerPath+'&direction=income'));
   assert.equal((await income.json()).transactions.length,1);
   await assert.rejects(()=>handleAdminV2(request('/api/v2/admin/cash-ledger',{cookie:finance}),{...env,DB_V2:null},url('/api/v2/admin/cash-ledger')),{status:503});
