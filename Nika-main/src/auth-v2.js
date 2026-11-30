@@ -532,12 +532,12 @@ export async function provisionBuildingMembersV2(db, {
   }
 
   const unitRows = await db.prepare("SELECT id,code FROM units WHERE status='active' AND code IN (" +
-    members.map(() => '?').join(',') + ")").bind(...[...new Set(members.map(x => x.unitCode))]).all();
+    new Set(members.map(x => x.unitCode)).size).fill('?').join(',') + ")").bind(...[...new Set(members.map(x => x.unitCode))]).all();
   const unitIds = new Map((unitRows.results || []).map(x => [x.code, x.id]));
   if ([...new Set(members.map(x => x.unitCode))].some(code => !unitIds.has(code))) {
     throw new Error('UNIT_NOT_FOUND');
   }
-  const roleRows = await db.prepare("SELECT id,code FROM roles WHERE is_assignable=1 AND code IN ('owner','resident')").all();
+  const roleRows = await db.prepare("SELECT id,code FROM roles WHERE is_assignable=1 AND code IN ('owner','resident')").bind().all();
   const roleIds = new Map((roleRows.results || []).map(x => [x.code, x.id]));
   if (!roleIds.has('owner') || !roleIds.has('resident')) throw new Error('UNIT_ROLE_NOT_AVAILABLE');
 
