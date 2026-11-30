@@ -384,7 +384,7 @@ export async function replaceUnitMemberV2(db, {
   const publicId = randomHexV2(16);
   const statements = [
     db.prepare(`UPDATE unit_memberships SET valid_to=?
-      WHERE id=? AND valid_to IS NULL`).bind(effectiveAt, current.id),
+      WHERE id=? AND (valid_to IS NULL OR valid_to>?)`).bind(effectiveAt, current.id, effectiveAt),
     db.prepare(`UPDATE user_roles SET revoked_at=?,revoked_by=?
       WHERE user_id=? AND role_id=? AND revoked_at IS NULL`)
       .bind(effectiveAt, actorUserId, current.user_id, role.id),
