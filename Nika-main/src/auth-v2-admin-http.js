@@ -935,8 +935,9 @@ export async function handleAdminV2(request, env, url) {
 
 
   const roles=user.roles||[];
-  const manager=roles.some(x=>['chair','board_member','exec_manager'].includes(x));
-  const canManageRequests=manager||roles.includes('finance_manager');
+  const manager=roles.some(x=>['chair','board_member','exec_manager','finance_manager'].includes(x));
+  const boardManager=roles.some(x=>['chair','board_member','exec_manager'].includes(x));
+  const canManageRequests=manager;
   const stamp=()=>new Date().toISOString().replace(/\.\d{3}Z$/,'Z');
 
   if(url.pathname==='/api/v2/requests'&&request.method==='POST'){
@@ -1005,7 +1006,7 @@ export async function handleAdminV2(request, env, url) {
   }
   const approveBoard=url.pathname.match(/^\/api\/v2\/admin\/messages\/(\d+)\/board-approve$/);
   if(approveBoard&&request.method==='POST'){
-    if(!manager)throw err(403,'BOARD_APPROVAL_REQUIRED','تأیید انتشار پیام فقط با مدیران مجاز است');
+    if(!boardManager)throw err(403,'BOARD_APPROVAL_REQUIRED','تأیید انتشار پیام فقط با مدیران مجاز است');
     const id=Number(approveBoard[1]),item=await env.DB_V2.prepare('SELECT id,board_requested,board_approved_by FROM messages WHERE id=?').bind(id).first();
     if(!item)throw err(404,'MESSAGE_NOT_FOUND','پیام پیدا نشد');
     if(!item.board_requested)throw err(409,'BOARD_NOT_REQUESTED','فرستنده درخواست انتشار در تابلو نداده است');
@@ -1020,7 +1021,7 @@ export async function handleAdminV2(request, env, url) {
     return reply({ok:true,notices:rows.results||[]});
   }
   if(url.pathname==='/api/v2/notices'&&request.method==='POST'){
-    if(!manager)throw err(403,'NOTICE_MANAGER_REQUIRED','انتشار اطلاعیه فقط با مدیران مجاز است');
+    if(!boardManager)throw err(403,'NOTICE_MANAGER_REQUIRED','انتشار اطلاعیه فقط با مدیران مجاز است');
     const body=await readJson(request,8192),title=typeof body.title==='string'?body.title.trim():'',detail=typeof body.body==='string'?body.body.trim():'';
     if(title.length<3||title.length>160||detail.length<1||detail.length>5000)throw err(400,'INVALID_NOTICE','عنوان یا متن اطلاعیه معتبر نیست');
     const now=stamp(),insert=await env.DB_V2.prepare('INSERT INTO notices(title,body,audience,kind,created_by,created_at,pinned) VALUES(?,?,?,?,?,?,?)').bind(title,detail,'all','general',user.id,now,body.pinned?1:0).run();
