@@ -72,6 +72,13 @@ export async function handleAdminV2(request, env, url) {
     }
   }
 
+  if (request.method === 'GET' && url.pathname === '/api/v2/admin/bootstrap/status') {
+    const activeChair = await env.DB_V2.prepare(
+      'SELECT 1 AS initialized FROM chair_tenures WHERE ended_at IS NULL LIMIT 1'
+    ).first();
+    return reply({ ok: true, initialized: !!activeChair });
+  }
+
   if (request.method === 'POST' && url.pathname === '/api/v2/admin/bootstrap') {
     const secret = request.headers.get('X-Nika-Bootstrap') || '';
     if (!env.V2_BOOTSTRAP_TOKEN || !safeEqual(secret, env.V2_BOOTSTRAP_TOKEN)) {
