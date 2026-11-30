@@ -92,3 +92,28 @@ test('v2 preview provides chair-only opening cash balance entry and displays act
  assert.match(html,/v2OpeningPanel/);assert.match(html,/v2OpeningAmount/);assert.match(html,/v2OpeningDate/);
  assert.match(js,/fund-opening-balances/);assert.match(js,/cashBalance/);assert.match(js,/v2OpeningPanel/);
 });
+
+test('v2 preview communications UI exposes request tracking, private messages and moderated noticeboard', () => {
+  for (const id of ['v2CommsPanel','v2RequestSubmit','v2RequestRefresh','v2RequestManager',
+    'v2MessageSend','v2MessageBox','v2MessageBoard','v2NoticeRefresh','v2NoticeCompose',
+    'v2RulesManage','v2ResolutionManage']) assert.match(html, new RegExp('id="' + id + '"'));
+  assert.match(js, /\/api\/v2\/requests/);
+  assert.match(js, /\/api\/v2\/messages/);
+  assert.match(js, /\/api\/v2\/admin\/messages\//);
+  assert.match(js, /board-approve/);
+  assert.match(js, /\/api\/v2\/notices/);
+  assert.match(js, /\/api\/v2\/rules/);
+  assert.match(js, /\/api\/v2\/resolutions/);
+  assert.match(js, /canModerateBoard/);
+  assert.match(js, /canWriteBoard/);
+  assert.match(js, /canManageRequests/);
+});
+
+test('v2 preview financial audit and cash ledger controls use their dedicated admin endpoints', () => {
+  for (const id of ['v2AuditLoad','v2AuditStatus','v2AuditResults','v2LedgerDirection',
+    'v2LedgerStatus','v2LedgerFrom','v2LedgerTo']) assert.match(html, new RegExp('id="' + id + '"'));
+  assert.match(js, /\/api\/v2\/admin\/financial-audit/);
+  assert.match(js, /\/api\/v2\/admin\/cash-ledger/);
+  assert.match(js, /loadFinancialAudit/);
+  assert.match(js, /loadCashLedger/);
+});
