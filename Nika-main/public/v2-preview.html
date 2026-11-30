@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111a2b">
+<title>ورود آزمایشی نسخه ۲ نیکا</title>
+<link rel="stylesheet" href="/app.css?v=53">
+<style>
+body{background:#f3f5f8;font-family:inherit}.v2-preview{max-width:460px;margin:8vh auto;padding:24px}.v2-card{background:#fff;border-radius:20px;padding:26px;box-shadow:0 12px 40px #17243b12}.v2-card h1{font-size:22px;margin:0 0 8px}.v2-muted{color:#667085;font-size:13px;line-height:1.9}.v2-field{display:block;width:100%;box-sizing:border-box;margin:8px 0 16px;padding:13px;border:1px solid #d5dbe5;border-radius:10px;font:inherit}.v2-btn{width:100%;padding:13px;border:0;border-radius:10px;background:#16845b;color:#fff;font:inherit;cursor:pointer}.v2-btn:disabled{opacity:.6}.v2-error{color:#b42318;min-height:24px}.v2-user{margin-top:20px;padding:14px;background:#f1f7f3;border-radius:12px;line-height:2}.v2-hide{display:none!important}.v2-setup{margin-top:22px;border-top:1px solid #e4e7ec;padding-top:16px}.v2-setup summary{cursor:pointer;font-weight:600}.v2-setup form{margin-top:16px}
+</style>
+<script type="module" src="/js/v2-preview.js"></script>
+</head>
+<body>
+<main class="v2-preview"><section class="v2-card">
+<h1>ورود آزمایشی نسخه ۲</h1>
+<p class="v2-muted">این صفحه مستقل از ورود فعلی نیکاست. نام کاربری: شماره واحد؛ رمز اولیه: شماره موبایل ثبت‌شده.</p>
+<div id="v2Config" class="v2-muted" role="status">در حال بررسی اتصال نسخه آزمایشی…</div>
+<form id="v2Login" class="v2-hide">
+<label for="v2Username">شماره واحد</label><input id="v2Username" class="v2-field" inputmode="numeric" autocomplete="username" required>
+<label for="v2Password">رمز عبور</label><input id="v2Password" class="v2-field" type="password" autocomplete="current-password" required>
+<p id="v2Error" class="v2-error" role="alert"></p>
+<button id="v2Submit" class="v2-btn" type="submit">ورود به نسخه آزمایشی</button>
+</form>
+<section id="v2Session" class="v2-user v2-hide" aria-live="polite"></section>
+<details id="v2CommsPanel" class="v2-setup v2-hide"><summary>درخواست‌ها، پیام‌ها و تابلو ساختمان</summary>
+<strong>ثبت درخواست یا پیشنهاد</strong>
+<label for="v2RequestKind">نوع ثبت</label><select id="v2RequestKind" class="v2-field"><option value="request">درخواست</option><option value="suggestion">پیشنهاد</option></select>
+<label for="v2RequestCategory">موضوع</label><select id="v2RequestCategory" class="v2-field"><option value="service">خدمات و تعمیرات</option><option value="financial">امور مالی</option><option value="complaint">انتقاد و شکایت</option><option value="other">سایر</option></select>
+<label for="v2RequestTitle">عنوان</label><input id="v2RequestTitle" class="v2-field" maxlength="160">
+<label for="v2RequestBody">شرح</label><textarea id="v2RequestBody" class="v2-field" rows="3" maxlength="4000"></textarea>
+<button id="v2RequestSubmit" class="v2-btn" type="button">ثبت درخواست / پیشنهاد</button><p id="v2RequestStatus" class="v2-error" role="status"></p>
+<button id="v2RequestRefresh" class="v2-btn" type="button" style="background:#667085">نمایش درخواست‌ها و پیگیری‌ها</button><div id="v2RequestList" class="v2-muted"></div>
+<div id="v2RequestManager" class="v2-hide"><hr><strong>مدیریت پیگیری درخواست‌ها</strong><p class="v2-muted">وضعیت هر درخواست را تغییر دهید و پاسخ مدیریتی ثبت کنید.</p><div id="v2RequestManagerList" class="v2-muted"></div></div>
+<hr><strong>صندوق پیام خصوصی</strong>
+<label for="v2MessageRecipient">ارسال به مدیر ساختمان</label><select id="v2MessageRecipient" class="v2-field"></select>
+<label for="v2MessageBody">متن پیام</label><textarea id="v2MessageBody" class="v2-field" rows="3" maxlength="3000"></textarea>
+<label><input id="v2MessageBoard" type="checkbox"> درخواست نمایش پیام در تابلو ساختمان (پس از تأیید مدیر)</label>
+<button id="v2MessageSend" class="v2-btn" type="button">ارسال پیام</button><p id="v2MessageStatus" class="v2-error" role="status"></p>
+<label for="v2MessageBox">مشاهده پیام‌ها</label><select id="v2MessageBox" class="v2-field"><option value="inbox">دریافتی</option><option value="sent">ارسالی</option><option value="all">همه پیام‌های من</option></select>
+<button id="v2MessageRefresh" class="v2-btn" type="button" style="background:#667085">به‌روزرسانی صندوق پیام</button><div id="v2MessageList" class="v2-muted"></div>
+<hr><strong>تابلو اعلانات ساختمان</strong><div id="v2NoticeCompose" class="v2-hide"><label for="v2NoticeTitle">عنوان اطلاعیه</label><input id="v2NoticeTitle" class="v2-field" maxlength="160"><label for="v2NoticeBody">متن اطلاعیه</label><textarea id="v2NoticeBody" class="v2-field" rows="3" maxlength="5000"></textarea><button id="v2NoticeSubmit" class="v2-btn" type="button">انتشار اطلاعیه</button><p id="v2NoticeStatus" class="v2-error" role="status"></p></div>
+<button id="v2NoticeRefresh" class="v2-btn" type="button" style="background:#667085">نمایش تابلو</button><div id="v2NoticeList" class="v2-muted"></div>
+<hr><div id="v2RulesManage" class="v2-hide"><strong>ثبت مقررات ساختمان</strong><label for="v2RuleTitle">عنوان مقرره</label><input id="v2RuleTitle" class="v2-field" maxlength="160"><label for="v2RuleBody">متن مقرره</label><textarea id="v2RuleBody" class="v2-field" rows="3" maxlength="5000"></textarea><button id="v2RuleSubmit" class="v2-btn" type="button">ثبت مقررات</button><p id="v2RuleStatus" class="v2-error" role="status"></p></div>
+<strong>مقررات ساختمان</strong><button id="v2RuleRefresh" class="v2-btn" type="button" style="background:#667085">نمایش مقررات</button><div id="v2RuleList" class="v2-muted"></div>
+<hr><div id="v2ResolutionManage" class="v2-hide"><strong>ثبت مصوبه جلسه</strong><label for="v2ResolutionDate">تاریخ جلسه</label><input id="v2ResolutionDate" class="v2-field" type="date"><label for="v2ResolutionTitle">عنوان مصوبه</label><input id="v2ResolutionTitle" class="v2-field" maxlength="160"><label for="v2ResolutionBody">شرح مصوبه</label><textarea id="v2ResolutionBody" class="v2-field" rows="3" maxlength="5000"></textarea><label for="v2ResolutionDue">مهلت اجرا (اختیاری)</label><input id="v2ResolutionDue" class="v2-field" type="date"><button id="v2ResolutionSubmit" class="v2-btn" type="button">ثبت مصوبه</button><p id="v2ResolutionStatus" class="v2-error" role="status"></p></div>
+<strong>مصوبات و پیگیری اجرا</strong><button id="v2ResolutionRefresh" class="v2-btn" type="button" style="background:#667085">نمایش مصوبات</button><div id="v2ResolutionList" class="v2-muted"></div>
+</details>
+<button id="v2Logout" class="v2-btn v2-hide" type="button" style="margin-top:12px;background:#475467">خروج</button>
+<details id="v2PaymentsPanel" class="v2-setup v2-hide"><summary>ثبت پرداخت و مشاهده وضعیت حساب</summary>
+<p class="v2-muted">پرداخت ثبت‌شده تا زمان تأیید مدیر مالی یا رئیس از بدهی شما کم نمی‌شود. مبلغ اضافه به‌صورت بستانکاری باقی می‌ماند.</p>
+<label for="v2PaymentFund">نوع شارژ</label><select id="v2PaymentFund" class="v2-field"><option value="monthly">شارژ ماهانه</option><option value="owner">شارژ مالکانه</option></select>
+<label for="v2PaymentAmount">مبلغ پرداختی (تومان)</label><input id="v2PaymentAmount" class="v2-field" type="number" min="1" step="1">
+<label for="v2PaymentMethod">روش پرداخت</label><select id="v2PaymentMethod" class="v2-field"><option value="transfer">انتقال بانکی</option><option value="card">کارت‌خوان</option><option value="cash">نقدی</option><option value="other">سایر</option></select>
+<button id="v2PaymentSubmit" class="v2-btn" type="button">ثبت پرداخت</button><p id="v2PaymentStatus" class="v2-error" role="status"></p><div id="v2PaymentHistory" class="v2-muted"></div></details>
+<details id="v2PaymentReviewPanel" class="v2-setup v2-hide"><summary>بررسی و تأیید پرداخت‌ها</summary><button id="v2PaymentRefresh" class="v2-btn" type="button">دریافت پرداخت‌های در انتظار</button><div id="v2PaymentPending" class="v2-muted"></div></details>
+<details id="v2ExpensesPanel" class="v2-setup v2-hide"><summary>ثبت و تأیید هزینه‌های ساختمان</summary>
+<label for="v2ExpenseFund">صندوق هزینه</label><select id="v2ExpenseFund" class="v2-field"><option value="monthly">شارژ ماهانه (ساکنان)</option><option value="owner">شارژ مالکانه (مالکان)</option></select>
+<label for="v2ExpenseTitle">شرح هزینه</label><input id="v2ExpenseTitle" class="v2-field" maxlength="160">
+<label for="v2ExpenseAmount">مبلغ کل (تومان)</label><input id="v2ExpenseAmount" class="v2-field" type="number" min="1">
+<label for="v2ExpenseSplit">روش تقسیم</label><select id="v2ExpenseSplit" class="v2-field"><option value="equal">مساوی بین واحدها</option><option value="area">بر اساس متراژ</option><option value="headcount">بر اساس تعداد ساکنان</option></select>
+<button id="v2ExpenseSubmit" class="v2-btn" type="button">ثبت هزینه برای بررسی</button><p id="v2ExpenseStatus" class="v2-error" role="status"></p><div id="v2ExpenseList" class="v2-muted"></div><hr><strong>پرداخت‌های واقعی هزینه (خروجی صندوق)</strong><p class="v2-muted">پس از تأیید هزینه، مدیر مالی می‌تواند پرداخت واقعی را ثبت کند؛ تأیید نهایی خروج وجه با رئیس هیئت‌مدیره است.</p><div id="v2DisbursementList" class="v2-muted"></div><hr>
+<strong>سایر دریافت‌ها و پرداخت‌های صندوق</strong>
+<p class="v2-muted">مدیر مالی دریافت‌ها و پرداخت‌های خارج از شارژ و هزینه‌های مصوب را ثبت می‌کند؛ رئیس هیئت‌مدیره آن‌ها را جداگانه تأیید یا رد می‌کند.</p>
+<div id="v2CashTransactionForm" class="v2-hide">
+<label for="v2CashDirection">نوع گردش</label><select id="v2CashDirection" class="v2-field"><option value="income">دریافت متفرقه</option><option value="withdrawal">پرداخت متفرقه</option></select>
+<label for="v2CashFund">صندوق</label><select id="v2CashFund" class="v2-field"><option value="monthly">شارژ ماهانه</option><option value="owner">شارژ مالکانه</option></select>
+<label for="v2CashTitle">شرح گردش</label><input id="v2CashTitle" class="v2-field" maxlength="160">
+<label for="v2CashAmount">مبلغ (تومان)</label><input id="v2CashAmount" class="v2-field" type="number" min="1" step="1">
+<label for="v2CashMethod">روش دریافت یا پرداخت</label><select id="v2CashMethod" class="v2-field"><option value="transfer">انتقال بانکی</option><option value="cash">نقدی</option><option value="card">کارت‌خوان</option><option value="other">سایر</option></select>
+<label for="v2CashDate">تاریخ و ساعت</label><input id="v2CashDate" class="v2-field" type="datetime-local">
+<button id="v2CashSubmit" class="v2-btn" type="button">ثبت برای تأیید رئیس</button><p id="v2CashStatus" class="v2-error" role="status"></p></div>
+<strong>گردش‌های متفرقه در انتظار بررسی</strong><button id="v2CashRefresh" class="v2-btn" type="button" style="background:#667085">به‌روزرسانی فهرست</button><div id="v2CashPending" class="v2-muted"></div></details>
+<details id="v2ReportsPanel" class="v2-setup v2-hide"><summary>گزارش مالی صندوق‌ها و واحدها</summary>
+<p class="v2-muted">گزارش گردش مطالبات و گردش نقدی تأییدشده را نشان می‌دهد. برای محاسبه موجودی واقعی، رئیس هیئت‌مدیره باید موجودی افتتاحیه هر صندوق را یک‌بار ثبت کند.</p>
+<div id="v2OpeningPanel" class="v2-setup v2-hide"><strong>ثبت موجودی افتتاحیه صندوق</strong><p class="v2-muted">موجودی واقعی صندوق در تاریخ شروع ثبت می‌شود. این ثبت یک‌بار انجام می‌شود و سابقه آن قابل حذف یا ویرایش نیست.</p>
+<label for="v2OpeningFund">صندوق</label><select id="v2OpeningFund" class="v2-field"><option value="monthly">شارژ ماهانه</option><option value="owner">شارژ مالکانه</option></select>
+<label for="v2OpeningAmount">موجودی افتتاحیه (تومان)</label><input id="v2OpeningAmount" class="v2-field" type="number" min="0" step="1">
+<label for="v2OpeningDate">تاریخ مبنای موجودی</label><input id="v2OpeningDate" class="v2-field" type="date">
+<button id="v2OpeningSubmit" class="v2-btn" type="button">ثبت موجودی افتتاحیه</button><p id="v2OpeningStatus" class="v2-error" role="status"></p></div>
+<label for="v2ReportFund">صندوق</label><select id="v2ReportFund" class="v2-field"><option value="all">هر دو صندوق</option><option value="monthly">شارژ ماهانه</option><option value="owner">شارژ مالکانه</option></select>
+<label for="v2ReportFrom">از تاریخ</label><input id="v2ReportFrom" class="v2-field" type="date">
+<label for="v2ReportTo">تا تاریخ</label><input id="v2ReportTo" class="v2-field" type="date">
+<button id="v2ReportLoad" class="v2-btn" type="button">نمایش گزارش</button>
+<p id="v2ReportStatus" class="v2-error" role="status"></p><div id="v2ReportFunds" class="v2-muted"></div><div id="v2ReportAccounts" class="v2-muted"></div><hr><strong>کنترل صحت اطلاعات مالی</strong><p class="v2-muted">بررسی خودکار جمع بدهی‌ها، تخصیص پرداخت‌ها، هزینه‌های مصوب و ارتباط هر پرداخت با واحد مربوطه.</p><button id="v2AuditLoad" class="v2-btn" type="button">بررسی صحت حساب‌ها</button><p id="v2AuditStatus" class="v2-error" role="status"></p><div id="v2AuditResults" class="v2-muted"></div>
+<hr><strong>مشاهده حساب مالی یک واحد</strong><p class="v2-muted">فقط رئیس هیئت‌مدیره و مدیر مالی می‌توانند سوابق مالی مالک یا ساکن یک واحد را مشاهده کنند. سوابق اعضای قبلی نیز حفظ می‌شود.</p>
+<label for="v2AccountUnit">شماره واحد</label><select id="v2AccountUnit" class="v2-field"><option value="101">101</option><option value="102">102</option><option value="103">103</option><option value="104">104</option><option value="201">201</option><option value="202">202</option><option value="203">203</option><option value="204">204</option><option value="301">301</option><option value="302">302</option><option value="303">303</option><option value="304">304</option><option value="401">401</option><option value="402">402</option><option value="403">403</option><option value="404">404</option><option value="501">501</option><option value="502">502</option><option value="503">503</option><option value="504">504</option><option value="601">601</option><option value="602">602</option><option value="603">603</option><option value="604">604</option><option value="701">701</option><option value="702">702</option><option value="703">703</option><option value="704">704</option><option value="801">801</option><option value="802">802</option><option value="803">803</option><option value="804">804</option></select>
+<label for="v2AccountRelation">نوع حساب</label><select id="v2AccountRelation" class="v2-field"><option value="owner">مالک</option><option value="resident">ساکن</option></select>
+<button id="v2AccountLoad" class="v2-btn" type="button">مشاهده سوابق مالی</button><p id="v2AccountStatus" class="v2-error" role="status"></p><div id="v2AccountResults" class="v2-muted"></div>
+<hr><strong>دفتر گردش مالی صندوق‌ها</strong><p class="v2-muted">سوابق پرداخت شارژ، پرداخت هزینه‌ها و دریافت‌ها یا برداشت‌های متفرقه؛ فقط موارد ثبت‌شده، تأییدشده یا ردشده نمایش داده می‌شوند.</p>
+<label for="v2LedgerFund">صندوق</label><select id="v2LedgerFund" class="v2-field"><option value="all">هر دو صندوق</option><option value="monthly">شارژ ماهانه</option><option value="owner">شارژ مالکانه</option></select>
+<label for="v2LedgerDirection">نوع گردش</label><select id="v2LedgerDirection" class="v2-field"><option value="all">همه</option><option value="income">دریافت</option><option value="withdrawal">پرداخت</option></select>
+<label for="v2LedgerStatus">وضعیت</label><select id="v2LedgerStatus" class="v2-field"><option value="all">همه وضعیت‌ها</option><option value="verified">تأییدشده</option><option value="rejected">ردشده</option><option value="recorded">در انتظار بررسی</option></select>
+<label for="v2LedgerFrom">از تاریخ</label><input id="v2LedgerFrom" class="v2-field" type="date">
+<label for="v2LedgerTo">تا تاریخ</label><input id="v2LedgerTo" class="v2-field" type="date">
+<button id="v2LedgerLoad" class="v2-btn" type="button">نمایش سوابق گردش</button>
+<p id="v2LedgerStatusText" class="v2-error" role="status"></p><div id="v2LedgerCashSummary" class="v2-muted"></div><div id="v2LedgerRows" class="v2-muted"></div></details>
+<details id="v2BulkPanel" class="v2-setup v2-hide">
+<summary>ثبت گروهی اطلاعات ۳۲ واحد</summary>
+<p class="v2-muted">هر ردیف: شماره واحد، نوع عضویت (owner یا resident)، نام و نام خانوادگی، موبایل؛ ستون‌ها را با ویرگول جدا کنید. فقط کاربران ثبت‌نشده را وارد کنید؛ حساب رئیس اولیه را دوباره وارد نکنید. حداکثر ۶۴ کاربر در هر نوبت ثبت می‌شود. اطلاعات فقط در دیتابیس مستقل نسخه آزمایشی ذخیره می‌شود.</p>
+<textarea id="v2BulkData" class="v2-field" rows="14" spellcheck="false" aria-label="فهرست اطلاعات مالک و ساکن"></textarea>
+<p class="v2-muted">نمونه: ۱۰۱,owner,نام مالک,09120000001</p>
+<p id="v2BulkStatus" class="v2-error" role="status"></p>
+<button id="v2BulkSubmit" class="v2-btn" type="button">بررسی و ثبت کاربران</button>
+</details>
+<details id="v2RolesPanel" class="v2-setup v2-hide">
+<summary>مدیریت نقش‌های کاربران</summary>
+<p class="v2-muted">کاربر را انتخاب کنید و نقش مدیریتی را به او اختصاص دهید یا نقش فعالش را لغو کنید. این بخش فقط در اختیار رئیس فعلی هیئت‌مدیره است.</p>
+<label for="v2RoleUser">انتخاب کاربر</label><select id="v2RoleUser" class="v2-field"><option value="">ابتدا فهرست را دریافت کنید</option></select>
+<p id="v2RoleCurrent" class="v2-muted"></p>
+<label for="v2RoleChoice">نقش مدیریتی</label><select id="v2RoleChoice" class="v2-field">
+<option value="board_member">عضو هیئت‌مدیره</option>
+<option value="exec_manager">مدیر اجرایی</option>
+<option value="finance_manager">مدیر مالی</option>
+<option value="janitor">سرایدار</option>
+</select>
+<button id="v2RoleAssign" class="v2-btn" type="button">واگذاری نقش</button>
+<button id="v2RoleRevoke" class="v2-btn" type="button" style="margin-top:8px;background:#475467">لغو نقش انتخاب‌شده</button>
+<button id="v2RoleRefresh" class="v2-btn" type="button" style="margin-top:8px;background:#667085">به‌روزرسانی فهرست کاربران</button>
+<p id="v2RoleStatus" class="v2-error" role="status"></p>
+</details>
+<details id="v2BuildingPanel" class="v2-setup v2-hide">
+<summary>اطلاعات ساختمان و مدیریت واحدها</summary>
+<p class="v2-muted">مشخصات عمومی ساختمان و وضعیت ۳۲ واحد را مشاهده و ویرایش کنید. ساختار ۸ طبقه و ۴ واحد در هر طبقه ثابت است.</p>
+<label for="v2BuildingName">نام ساختمان</label><input id="v2BuildingName" class="v2-field" maxlength="120">
+<label for="v2BuildingAddress">نشانی ساختمان</label><input id="v2BuildingAddress" class="v2-field" maxlength="300">
+<label for="v2BuildingType">نوع ساختمان</label><select id="v2BuildingType" class="v2-field">
+<option value="residential">مسکونی</option><option value="commercial">تجاری</option><option value="mixed">مختلط</option>
+</select>
+<label for="v2BuildingNotes">توضیحات</label><textarea id="v2BuildingNotes" class="v2-field" rows="3" maxlength="1000"></textarea>
+<button id="v2BuildingSave" class="v2-btn" type="button">ذخیره مشخصات ساختمان</button>
+<p id="v2BuildingStatus" class="v2-error" role="status"></p>
+<hr>
+<button id="v2UnitsRefresh" class="v2-btn" type="button" style="background:#667085">نمایش / تازه‌سازی فهرست ۳۲ واحد</button>
+<div id="v2UnitsList" class="v2-muted" aria-live="polite"></div>
+</details>
+<details id="v2FinancePanel" class="v2-setup v2-hide">
+<summary>تنظیمات مالی و نرخ شارژ</summary>
+<p class="v2-muted">نرخ هر واحد را برای دو صندوق جداگانه تعریف کنید. نرخ جدید از تاریخ انتخاب‌شده اعمال می‌شود و نرخ‌های قبلی برای سوابق حفظ می‌شوند. مبالغ به تومان هستند.</p>
+<label for="v2MonthlyRate">شارژ ماهانه هر واحد (تومان)</label><input id="v2MonthlyRate" class="v2-field" type="number" min="1" step="1" inputmode="numeric">
+<label for="v2MonthlyFrom">تاریخ شروع شارژ ماهانه</label><input id="v2MonthlyFrom" class="v2-field" type="date">
+<button id="v2MonthlySave" class="v2-btn" type="button">ذخیره نرخ شارژ ماهانه</button>
+<hr>
+<label for="v2OwnerRate">شارژ مالکانه هر واحد (تومان)</label><input id="v2OwnerRate" class="v2-field" type="number" min="1" step="1" inputmode="numeric">
+<label for="v2OwnerFrom">تاریخ شروع شارژ مالکانه</label><input id="v2OwnerFrom" class="v2-field" type="date">
+<button id="v2OwnerSave" class="v2-btn" type="button">ذخیره نرخ شارژ مالکانه</button>
+<p id="v2FinanceStatus" class="v2-error" role="status"></p>
+<div id="v2FinanceHistory" class="v2-muted" aria-live="polite"></div>
+</details>
+<details id="v2ChargePanel" class="v2-setup v2-hide">
+<summary>صدور شارژ ماهانه و مالکانه</summary>
+<p class="v2-muted">نرخ معتبر روز اول ماه اعمال می‌شود. بدهی به حساب شخصی تعلق می‌گیرد که در تمام آن ماه مالک یا ساکن بوده است؛ سوابق فرد قبلی منتقل نمی‌شود.</p>
+<label for="v2ChargeFund">نوع شارژ</label><select id="v2ChargeFund" class="v2-field"><option value="monthly">شارژ ماهانه (ساکن)</option><option value="owner">شارژ مالکانه (مالک)</option></select>
+<label for="v2ChargePeriod">ماه شارژ</label><input id="v2ChargePeriod" class="v2-field" type="month">
+<button id="v2ChargePreview" class="v2-btn" type="button" style="background:#667085">بررسی قبل از صدور</button>
+<div id="v2ChargePreviewResult" class="v2-muted" aria-live="polite"></div>
+<button id="v2ChargeIssue" class="v2-btn" type="button" disabled>صدور شارژ</button>
+<p id="v2ChargeStatus" class="v2-error" role="status"></p></details><details id="v2ChairTransferPanel" class="v2-setup v2-hide">
+<summary>انتقال ریاست هیئت‌مدیره</summary>
+<p class="v2-muted">جانشین باید مالک یا ساکن فعلی یکی از واحدها باشد. پس از انتقال، دسترسی ریاست به حساب جدید منتقل می‌شود.</p>
+<label for="v2Successor">انتخاب جانشین</label><select id="v2Successor" class="v2-field"><option value="">انتخاب کاربر</option></select>
+<button id="v2TransferSubmit" class="v2-btn" type="button">تأیید و انتقال ریاست</button>
+<p id="v2TransferStatus" class="v2-error" role="status"></p>
+</details>
+<details id="v2ReplacePanel" class="v2-setup v2-hide">
+<summary>جایگزینی مالک یا ساکن</summary>
+<p class="v2-muted">عضویت قبلی پایان می‌یابد و حساب و سوابق مالی فرد قبلی حفظ می‌شود. تاریخ و ساعت اجرا را مشخص کنید.</p>
+<label for="v2ReplaceUnit">شماره واحد</label><input id="v2ReplaceUnit" class="v2-field" inputmode="numeric" placeholder="مثلاً ۱۰۱">
+<label for="v2ReplaceRelation">نوع عضویت</label><select id="v2ReplaceRelation" class="v2-field"><option value="owner">مالک</option><option value="resident">ساکن</option></select>
+<p id="v2ReplaceCurrent" class="v2-muted" aria-live="polite">با انتخاب واحد و نوع عضویت، فرد فعلی نمایش داده می‌شود.</p>
+<label for="v2ReplaceName">نام و نام خانوادگی فرد جدید</label><input id="v2ReplaceName" class="v2-field">
+<label for="v2ReplaceMobile">شماره موبایل فرد جدید</label><input id="v2ReplaceMobile" class="v2-field" inputmode="tel">
+<label for="v2ReplaceEffectiveAt">تاریخ و ساعت شروع عضویت</label><input id="v2ReplaceEffectiveAt" class="v2-field" type="datetime-local">
+<button id="v2ReplaceSubmit" class="v2-btn" type="button">ثبت جایگزینی</button>
+<p id="v2ReplaceStatus" class="v2-error" role="status"></p>
+</details>
+<details class="v2-setup">
+<summary>راه‌اندازی نخستین رئیس هیئت‌مدیره</summary>
+<p class="v2-muted">این مرحله فقط یک‌بار و پس از اتصال دیتابیس مستقل انجام می‌شود. کلید راه‌اندازی را از تنظیمات محرمانه Worker آزمایشی دریافت کنید.</p>
+<form id="v2Bootstrap">
+<label for="v2BootstrapToken">کلید راه‌اندازی</label><input id="v2BootstrapToken" class="v2-field" type="password" autocomplete="off" required>
+<label for="v2ChairUnit">شماره واحد</label><input id="v2ChairUnit" class="v2-field" inputmode="numeric" placeholder="مثلاً ۱۰۱" required>
+<label for="v2ChairRelation">نوع عضویت</label><select id="v2ChairRelation" class="v2-field"><option value="owner">مالک</option><option value="resident">ساکن</option></select>
+<label for="v2ChairName">نام و نام خانوادگی</label><input id="v2ChairName" class="v2-field" required>
+<label for="v2ChairMobile">شماره موبایل</label><input id="v2ChairMobile" class="v2-field" inputmode="tel" required>
+<p id="v2BootstrapError" class="v2-error" role="alert"></p>
+<button id="v2BootstrapSubmit" class="v2-btn" type="submit">ثبت رئیس اولیه</button>
+</form>
+</details>
+</section></main>
+</body></html>

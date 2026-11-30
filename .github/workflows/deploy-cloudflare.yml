@@ -11,6 +11,8 @@ on:
 
 jobs:
   deploy:
+    # Production deployment jobs run only when the selected ref is main.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

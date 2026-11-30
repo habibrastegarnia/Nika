@@ -1,0 +1,50 @@
+name: Isolated v2 auth tests
+
+on:
+  push:
+    branches:
+      - staging/isolated-d1-preview-clean
+    paths:
+      - 'Nika-main/src/auth-v2.js'
+      - 'Nika-main/src/auth-v2-http.js'
+      - 'Nika-main/src/auth-v2-admin-http.js'
+      - 'Nika-main/src/index.js'
+      - 'Nika-main/src/lib.js'
+      - 'Nika-main/tests/auth-v2.test.mjs'
+      - 'Nika-main/tests/auth-v2-d1.integration.test.mjs'
+      - 'Nika-main/tests/auth-v2-http.test.mjs'
+      - 'Nika-main/tests/auth-v2-admin-http.test.mjs'
+      - 'Nika-main/tests/v2-preview-ui.test.mjs'
+      - 'Nika-main/public/v2-preview.html'
+      - 'Nika-main/public/js/v2-preview.js'
+      - 'Nika-main/migrations-v2/**'
+      - 'Nika-main/tests/d1-shim.mjs'
+      - 'Nika-main/package.json'
+      - '.github/workflows/auth-v2-tests.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'Nika-main/src/auth-v2.js'
+      - 'Nika-main/src/auth-v2-http.js'
+      - 'Nika-main/src/index.js'
+      - 'Nika-main/src/lib.js'
+      - 'Nika-main/tests/auth-v2.test.mjs'
+      - 'Nika-main/tests/auth-v2-d1.integration.test.mjs'
+      - 'Nika-main/tests/auth-v2-http.test.mjs'
+      - 'Nika-main/migrations-v2/**'
+      - 'Nika-main/tests/d1-shim.mjs'
+      - 'Nika-main/package.json'
+      - '.github/workflows/auth-v2-tests.yml'
+
+jobs:
+  auth-v2:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run isolated v2 authentication tests
+        working-directory: Nika-main
+        run: node --no-warnings --experimental-sqlite --test tests/auth-v2.test.mjs tests/auth-v2-d1.integration.test.mjs tests/auth-v2-http.test.mjs tests/auth-v2-admin-http.test.mjs tests/v2-preview-ui.test.mjs

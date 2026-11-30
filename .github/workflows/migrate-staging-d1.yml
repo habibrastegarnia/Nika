@@ -1,0 +1,52 @@
+name: Validate isolated staging migrations
+
+on:
+  push:
+    branches:
+      - staging/isolated-d1-preview-clean
+    paths:
+      - "Nika-main/migrations-v2/**"
+      - ".github/workflows/migrate-staging-d1.yml"
+  pull_request:
+    branches:
+      - staging/isolated-d1-preview-clean
+    paths:
+      - "Nika-main/migrations-v2/**"
+      - ".github/workflows/migrate-staging-d1.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the staging commit
+        uses: actions/checkout@v4
+      - name: Verify all v2 migration files
+        shell: bash
+        run: |
+          set -euo pipefail
+          for migration in \
+            0001_identity.sql \
+            0002_documents.sql \
+            0003_units.sql \
+            0004_funds_rates.sql \
+            0005_charges_liabilities.sql \
+            0006_ledger.sql \
+            0007_payments.sql \
+            0008_expenses.sql \
+            0009_comms.sql \
+            0010_audit_backup.sql \
+            0011_operational_workflows.sql \
+            0012_building_settings.sql \
+            0013_expense_liabilities.sql \
+            0014_expense_disbursements.sql \
+            0015_fund_cash_openings.sql \
+            0016_fund_cash_transactions.sql
+          do
+            test -f "Nika-main/migrations-v2/$migration"
+          done
+          count=$(find Nika-main/migrations-v2 -maxdepth 1 -type f -name '*.sql' | wc -l)
+          test "$count" -eq 16
+          echo "All sixteen v2 migration files are present."
