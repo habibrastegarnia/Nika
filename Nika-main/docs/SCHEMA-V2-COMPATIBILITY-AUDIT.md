@@ -84,3 +84,32 @@ The entry point and authentication implementation were inspected after the initi
 - Implement a v2 identity/auth layer behind isolated tests, covering: active user lookup, membership-derived unit context, role/permission joins, chair-tenure authority, bootstrap transfer, per-user password verification, hashed session issue/validation/revocation, and rate-limit storage.
 - Keep the existing Worker and all configured D1 databases untouched. Do not claim API compatibility until the full route pipeline and dependent handlers have v2 coverage.
 - The existing API test suite is written around the legacy bootstrap/user schema; it is a legacy baseline, not evidence that the v2 identity flow works.
+
+
+## Password hashing runtime verification (2026-11-30)
+
+### Confirmed facts
+
+- The legacy application derives PBKDF2-HMAC-SHA-256 hashes with exactly 100,000 iterations in `src/lib.js`. This is the currently supported ceiling documented in the code and matches the observed Workers runtime rejection.
+- V2 `users.password_iterations` defaults to 600,000 in `migrations-v2/0001_identity.sql`. That value cannot be passed to Workers `crypto.subtle.deriveBits()` in the currently documented runtime: workerd rejects counts above 100,000 with `NotSupportedError`.
+- Cloudflare's Web Crypto documentation lists PBKDF2 as supported but does not publish a higher iteration ceiling. The workerd issue #1346 remains open; its discussion records that making the limit configurable in workerd did not itself mean the higher limit had been enabled in production. A September 2026 report against Workers still reproduces rejection at 600,000.
+- The current isolated `derivePasswordHashV2()` deliberately rejects values above 100,000. Its passing Node tests prove the guard and 100,000 derivation path, not that 600,000 can execute in Workers.
+- V2 currently has no password creation/rehash/bootstrap implementation. A default column value is not proof that any valid v2 password hash can be generated.
+
+### Decision — do not weaken or bypass
+
+- Do not silently clamp 600,000 to 100,000, change the v2 schema default downward, or pretend Node's WebCrypto tests prove Workers compatibility.
+- Do not implement 600,000 PBKDF2 as a JavaScript loop in a request handler: it would move a CPU-intensive password KDF into isolate JavaScript without a demonstrated safe CPU budget or production benchmark.
+- Do not add a pepper or extra hashing layer and describe it as equivalent to 600,000 PBKDF2; it is a different, separately designed password-storage policy and requires explicit threat-model review, secret lifecycle, versioned encoding and migration tests.
+- Before v2 account creation is implemented, choose and validate one supported architecture: (a) a password-hashing service/runtime that supports the approved work factor and can be securely integrated, or (b) a reviewed Workers-compatible password KDF policy with explicit parameters, versioned hashes, secret management where applicable, rate limiting, and measured CPU behavior. The choice must be documented before writing or migrating hashes.
+- Keep `verifyPasswordV2()` isolated and keep the main login route unchanged until the selected policy has an actual Workers-runtime integration test and positive/negative migration tests.
+
+### Evidence
+
+- Cloudflare Workers Web Crypto reference: https://developers.cloudflare.com/workers/runtime-apis/web-crypto/
+- workerd issue #1346 (open; documents the 100,000 ceiling and production rollout discussion): https://github.com/cloudflare/workerd/issues/1346
+- September 2026 reproduction of a 600,000-iteration rejection on Workers: https://github.com/payloadcms/payload/issues/18274
+
+### Status
+
+No KDF policy was changed. No iteration count was lowered. No live route, D1 database, Worker, secret, or deployment was changed. The password verifier remains an isolated prototype and must not be used for v2 account creation until the decision above is completed.
