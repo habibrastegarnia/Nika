@@ -884,3 +884,25 @@ test('v2 payment eligibility treats membership end timestamp as exclusive',async
   assert.equal(await eligibleAt(end),null);
  }finally{DB_V2.raw.close();}
 });
+
+test('v2 expense allocation excludes memberships whose end time has passed',async()=>{
+ const DB_V2=createDB({migrationsDir:'migrations-v2'}),env={DB_V2,V2_BOOTSTRAP_TOKEN:secret};
+ try{
+  const boot='/api/v2/admin/bootstrap';
+  await handleAdminV2(request(boot,{method:'POST',bootstrap:true,body:{unitCode:'101',relation:'owner',fullName:'رئیس',mobile:'09120000001'}}),env,url(boot));
+  const lp='/api/v2/auth/login';
+  const login=await handleAuthV2(request(lp,{method:'POST',body:{username:'101',password:'09120000001'}}),env,url(lp));
+  const chair='nika_v2_session='+login.headers.get('Set-Cookie').match(/nika_v2_session=([^;]+)/)[1];
+  await handleAdminV2(request('/api/v2/admin/users/bulk',{method:'POST',cookie:chair,body:{members:[
+   {unitCode:'101',relation:'resident',fullName:'ساکن پایان‌یافته',mobile:'09120000002'}
+  ]}}),env,url('/api/v2/admin/users/bulk'));
+  const residentId=(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000002'").first()).id;
+  const yesterday=new Date(Date.parse(iso)-86_400_000).toISOString().replace(/\\.000Z$/,'Z');
+  await DB_V2.prepare("UPDATE unit_memberships SET valid_to=? WHERE user_id=? AND relation='resident'").bind(yesterday,residentId).run();
+  const response=await handleAdminV2(request('/api/v2/admin/expenses',{method:'POST',cookie:chair,body:{
+   fundCode:'monthly',title:'هزینه آزمایشی',amount:1000,splitMethod:'equal'
+  }}),env,url('/api/v2/admin/expenses'));
+  assert.equal(response.status,409);
+  assert.equal((await response.json()).error,'NO_ELIGIBLE_UNITS');
+ }finally{DB_V2.raw.close();}
+});
