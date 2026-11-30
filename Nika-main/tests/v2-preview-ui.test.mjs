@@ -59,6 +59,9 @@ test('v2 preview exposes chair transfer and member replacement controls', () => 
   assert.match(js, /successorUserId/);
   assert.match(js, /\/api\/v2\/admin\/members\/replace/);
   assert.match(js, /former_account_preserved/);
+  assert.match(html, /v2ReplaceCurrent/);
+  assert.match(js, /showReplaceCurrent/);
+  assert.match(js, /عضو فعلی:/);
   assert.match(js, /includes\('chair'\)/);
 });
 

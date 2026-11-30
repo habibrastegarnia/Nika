@@ -156,8 +156,20 @@ async function loadRoleUsers() {
     });
     output.textContent = roleUsers.length ? roleUsers.length + ' عضویت فعال دریافت شد.' : 'هنوز کاربری ثبت نشده است.';
     showSelectedRoles();
+    showReplaceCurrent();
   } catch (error) { output.textContent = error.message; }
 }
+function showReplaceCurrent() {
+  const unitCode = normalizeDigits($('v2ReplaceUnit').value.trim());
+  const relation = $('v2ReplaceRelation').value;
+  const current = roleUsers.find(x => normalizeDigits(String(x.unit_code)) === unitCode && x.relation === relation);
+  $('v2ReplaceCurrent').textContent = current
+    ? 'عضو فعلی: ' + current.full_name + (relation === 'owner' ? ' (مالک)' : ' (ساکن)') + '، واحد ' + unitCode
+    : unitCode ? 'برای این واحد و نوع عضویت، عضو فعال در فهرست فعلی پیدا نشد.' : 'با انتخاب واحد و نوع عضویت، فرد فعلی نمایش داده می‌شود.';
+}
+$('v2ReplaceUnit').addEventListener('input', showReplaceCurrent);
+$('v2ReplaceRelation').addEventListener('change', showReplaceCurrent);
+
 function showSelectedRoles() {
   const user = roleUsers.find(x => String(x.id) === $('v2RoleUser').value);
   $('v2RoleCurrent').textContent = user
