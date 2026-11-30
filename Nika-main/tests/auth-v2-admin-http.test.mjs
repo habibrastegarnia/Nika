@@ -143,11 +143,10 @@ test('v2 admin bootstrap creates first chair atomically; bulk enrollment and rol
       method: 'POST', body: { username: '101', password: '09120000006' }
     }), env, url(loginPath)), { status: 401, code: 'INVALID_CREDENTIALS' });
 
-    const duplicateFutureBulk = await handleAdminV2(request('/api/v2/admin/users/bulk', {
+    await assert.rejects(() => handleAdminV2(request('/api/v2/admin/users/bulk', {
       method: 'POST', cookie: newChairCookie,
       body: { members: [{ unitCode: '101', relation: 'owner', fullName: 'مالک تکراری', mobile: '09120000007' }] }
-    }), env, url('/api/v2/admin/users/bulk'));
-    assert.equal(duplicateFutureBulk.status, 409);
+    }), env, url('/api/v2/admin/users/bulk')), { status: 409, code: 'MEMBER_EXISTS' });
 
 
   } finally { DB_V2.raw.close(); }
