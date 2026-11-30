@@ -24,6 +24,10 @@ test('v2 admin bootstrap creates first chair atomically; bulk enrollment and rol
   const DB_V2 = createDB({ migrationsDir: 'migrations-v2' });
   const env = { DB_V2, V2_BOOTSTRAP_TOKEN: secret };
   try {
+    const statusPath = '/api/v2/admin/bootstrap/status';
+    const beforeSetup = await handleAdminV2(request(statusPath), env, url(statusPath));
+    assert.deepEqual(await beforeSetup.json(), { ok: true, initialized: false });
+
     const bootPath = '/api/v2/admin/bootstrap';
     const boot = await handleAdminV2(request(bootPath, {
       method: 'POST', bootstrap: true,
@@ -35,6 +39,8 @@ test('v2 admin bootstrap creates first chair atomically; bulk enrollment and rol
     assert.ok(bootBody.user.roles.includes('chair'));
     assert.ok(bootBody.user.roles.includes('owner'));
     assert.equal(bootBody.user.must_change_password, false);
+    const afterSetup = await handleAdminV2(request(statusPath), env, url(statusPath));
+    assert.deepEqual(await afterSetup.json(), { ok: true, initialized: true });
 
     await assert.rejects(() => handleAdminV2(request(bootPath, {
       method: 'POST', bootstrap: true,
