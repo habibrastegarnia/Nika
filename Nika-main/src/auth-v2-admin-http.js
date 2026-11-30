@@ -554,7 +554,7 @@ export async function handleAdminV2(request, env, url) {
   }
 
   if (request.method === 'POST' && url.pathname === '/api/v2/admin/cash-transactions') {
-    if (!(user.roles || []).includes('finance_manager')) throw err(403, 'FINANCE_ROLE_REQUIRED', 'ثبت دریافت و پرداخت متفرقه فقط با مدیر مالی است');
+    if (!(user.roles || []).some(x => ['chair','finance_manager'].includes(x))) throw err(403, 'FINANCE_ROLE_REQUIRED', 'دسترسی مالی لازم است');
     const body = await readJson(request, 4096);
     const fundCode = body.fundCode, direction = body.direction, amount = Number(body.amount);
     const title = typeof body.title === 'string' ? body.title.trim() : '';

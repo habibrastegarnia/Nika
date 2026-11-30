@@ -428,7 +428,7 @@ test('v2 expense disbursements require approved expense and independent chair ve
 });
 
 
-test('v2 miscellaneous fund cash transactions require finance manager entry and chair review; verified items affect cash balance', async () => {
+test('v2 miscellaneous fund cash transactions allow chair and finance manager entry; chair review affects cash balance', async () => {
  const DB_V2=createDB({migrationsDir:'migrations-v2'}),env={DB_V2,V2_BOOTSTRAP_TOKEN:secret};
  try{
   const boot='/api/v2/admin/bootstrap';
@@ -444,7 +444,8 @@ test('v2 miscellaneous fund cash transactions require finance manager entry and 
   const opening='/api/v2/admin/fund-opening-balances';
   await handleAdminV2(request(opening,{method:'POST',cookie:chair,body:{fundCode:'monthly',amount:10000,effectiveFrom:'2026-01-01'}}),env,url(opening));
   const path='/api/v2/admin/cash-transactions';
-  await assert.rejects(()=>handleAdminV2(request(path,{method:'POST',cookie:chair,body:{fundCode:'monthly',direction:'income',title:'درآمد متفرقه',amount:5000,method:'transfer'}}),env,url(path)),{status:403});
+  const chairEntry=await handleAdminV2(request(path,{method:'POST',cookie:chair,body:{fundCode:'monthly',direction:'income',title:'ثبت رئیس هیئت‌مدیره',amount:100,method:'cash'}}),env,url(path));
+   assert.equal(chairEntry.status,201);
   const income=await handleAdminV2(request(path,{method:'POST',cookie:finance,body:{fundCode:'monthly',direction:'income',title:'کمک داوطلبانه',amount:5000,method:'transfer',occurredAt:'2026-01-10T10:00:00Z'}}),env,url(path));
   assert.equal(income.status,201);const incomeId=(await income.json()).transaction.id;
   const withdrawal=await handleAdminV2(request(path,{method:'POST',cookie:finance,body:{fundCode:'monthly',direction:'withdrawal',title:'خرید لوازم',amount:2000,method:'cash',occurredAt:'2026-01-12T10:00:00Z'}}),env,url(path));
