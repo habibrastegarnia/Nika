@@ -649,8 +649,9 @@ test('v2 role matrix keeps finance, board, executive, janitor and resident permi
     await assert.rejects(() => handleAdminV2(request('/api/v2/rules', {
       method: 'POST', cookie: finance, body: { title: 'مقرره', body: 'نباید ثبت شود' }
     }), env, url('/api/v2/rules')), { status: 403 });
+    const boardUserId = await userId('09120000003');
     await assert.rejects(() => handleAdminV2(request('/api/v2/admin/roles', {
-      method: 'POST', cookie: finance, body: { userId: await userId('09120000003'), roleCode: 'janitor' }
+      method: 'POST', cookie: finance, body: { userId: boardUserId, roleCode: 'janitor' }
     }), env, url('/api/v2/admin/roles')), { status: 403 });
 
     // Board and executive managers can publish notices; only the board can
