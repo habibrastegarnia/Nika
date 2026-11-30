@@ -68,12 +68,18 @@ export async function handleAuthV2(request, env, url) {
 
   if (request.method === 'POST' && url.pathname === '/api/v2/auth/password') {
     const body = await readJson(request, 4096);
-    await changeMyPasswordV2(env.DB_V2, {
-      userId: user.id,
-      currentPassword: typeof body.currentPassword === 'string' ? body.currentPassword : '',
-      newPassword: typeof body.newPassword === 'string' ? body.newPassword : '',
-      currentSessionId: user.session_id
-    });
+    try {
+      await changeMyPasswordV2(env.DB_V2, {
+        userId: user.id,
+        currentPassword: typeof body.currentPassword === 'string' ? body.currentPassword : '',
+        newPassword: typeof body.newPassword === 'string' ? body.newPassword : '',
+        currentSessionId: user.session_id
+      });
+    } catch (error) {
+      if (error?.message === 'CURRENT_PASSWORD_INCORRECT') throw err(401, 'CURRENT_PASSWORD_INCORRECT', 'رمز فعلی صحیح نیست');
+      if (error?.message === 'INVALID_PASSWORD_CHANGE') throw err(400, 'INVALID_PASSWORD_CHANGE', 'رمز جدید باید حداقل ۸ نویسه باشد و با رمز فعلی تفاوت داشته باشد');
+      throw error;
+    }
     return reply({ ok: true, message: 'رمز عبور تغییر کرد' });
   }
 
