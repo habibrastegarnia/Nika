@@ -471,7 +471,7 @@ test('v2 unit financial accounts are restricted to finance roles and include his
   const liabilityResult=await DB_V2.prepare("INSERT INTO charge_liabilities(charge_id,user_id,amount,period_start,period_end,created_at) VALUES(?,?,50000,'2026-12-01','2026-12-31',?)")
     .bind(chargeId,formerIdForIsolation,iso).run();
   const paymentResult=await DB_V2.prepare("INSERT INTO payments(fund_id,payer_user_id,unit_id,amount,method,paid_at,status,recorded_by,verified_by,verified_at,override_reason,created_at) VALUES(?,?,?,50000,'transfer',?,'verified',?,?,?,'test override',?)")
-    .bind(monthlyFund,formerIdForIsolation,unit103,iso,financeId,chairUserIdForIsolation(),iso,iso).run();
+    .bind(monthlyFund,formerIdForIsolation,unit103,iso,financeId,chairUserIdForIsolation,iso,iso).run();
   await DB_V2.prepare("INSERT INTO payment_allocations(payment_id,liability_id,amount,created_at) VALUES(?,?,50000,?)")
     .bind(paymentResult.meta.last_row_id,liabilityResult.meta.last_row_id,iso).run();
   const isolatedView=await handleAdminV2(request(path,{cookie:chair}),env,new URL('https://preview.example'+path));
