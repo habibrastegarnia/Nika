@@ -68,6 +68,14 @@ Until those steps are complete, the v2 login page is a code-level preview only, 
 The legacy application uses `Nika-main/migrations`. The fresh v2 schema lives in `Nika-main/migrations-v2`. Never mix these directories or run the v2 files through the legacy migration workflow.
 
 
+## Financial fund rates
+
+- The schema seeds two independent funds: monthly charges payable by the current resident, and ownership charges payable by the current owner. Both use equal per-unit allocation.
+- `GET /api/v2/admin/finance-settings` lists the active rate for each fund.
+- `PUT /api/v2/admin/finance-settings` records a new per-unit amount and effective date. The previous open-ended rate is closed at that date; historical rate rows are retained.
+- Amounts are integer toman values. These settings define rates only; they do not issue charges or record payments.
+- Endpoints are chair-only and use `DB_V2` exclusively. No D1 migrations or deployments were performed as part of this code change.
+
 ## Building profile and units
 
 - `GET /api/v2/admin/building` and `PUT /api/v2/admin/building` read/update the singleton building profile.
