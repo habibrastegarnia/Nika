@@ -463,7 +463,7 @@ export async function handleAdminV2(request, env, url) {
       JOIN funds f ON f.id=c.fund_id
       JOIN units u ON u.id=c.unit_id
       JOIN users usr ON usr.id=l.user_id
-      WHERE date(c.period_start) BETWEEN date(?) AND date(?)
+      WHERE date(l.period_start) BETWEEN date(?) AND date(?)
         AND (?='all' OR f.code=?)
       UNION ALL
       SELECT f.code,u.code,l.user_id,usr.full_name,f.liable_relation,
