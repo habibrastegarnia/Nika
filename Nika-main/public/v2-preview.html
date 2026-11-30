@@ -23,6 +23,29 @@ body{background:#f3f5f8;font-family:inherit}.v2-preview{max-width:460px;margin:8
 <button id="v2Submit" class="v2-btn" type="submit">ورود به نسخه آزمایشی</button>
 </form>
 <section id="v2Session" class="v2-user v2-hide" aria-live="polite"></section>
+<details id="v2CommsPanel" class="v2-setup v2-hide"><summary>درخواست‌ها، پیام‌ها و تابلو ساختمان</summary>
+<strong>ثبت درخواست یا پیشنهاد</strong>
+<label for="v2RequestKind">نوع ثبت</label><select id="v2RequestKind" class="v2-field"><option value="request">درخواست</option><option value="suggestion">پیشنهاد</option></select>
+<label for="v2RequestCategory">موضوع</label><select id="v2RequestCategory" class="v2-field"><option value="service">خدمات و تعمیرات</option><option value="financial">امور مالی</option><option value="complaint">انتقاد و شکایت</option><option value="other">سایر</option></select>
+<label for="v2RequestTitle">عنوان</label><input id="v2RequestTitle" class="v2-field" maxlength="160">
+<label for="v2RequestBody">شرح</label><textarea id="v2RequestBody" class="v2-field" rows="3" maxlength="4000"></textarea>
+<button id="v2RequestSubmit" class="v2-btn" type="button">ثبت درخواست / پیشنهاد</button><p id="v2RequestStatus" class="v2-error" role="status"></p>
+<button id="v2RequestRefresh" class="v2-btn" type="button" style="background:#667085">نمایش درخواست‌ها و پیگیری‌ها</button><div id="v2RequestList" class="v2-muted"></div>
+<div id="v2RequestManager" class="v2-hide"><hr><strong>مدیریت پیگیری درخواست‌ها</strong><p class="v2-muted">وضعیت هر درخواست را تغییر دهید و پاسخ مدیریتی ثبت کنید.</p><div id="v2RequestManagerList" class="v2-muted"></div></div>
+<hr><strong>صندوق پیام خصوصی</strong>
+<label for="v2MessageRecipient">ارسال به مدیر ساختمان</label><select id="v2MessageRecipient" class="v2-field"></select>
+<label for="v2MessageBody">متن پیام</label><textarea id="v2MessageBody" class="v2-field" rows="3" maxlength="3000"></textarea>
+<label><input id="v2MessageBoard" type="checkbox"> درخواست نمایش پیام در تابلو ساختمان (پس از تأیید مدیر)</label>
+<button id="v2MessageSend" class="v2-btn" type="button">ارسال پیام</button><p id="v2MessageStatus" class="v2-error" role="status"></p>
+<label for="v2MessageBox">مشاهده پیام‌ها</label><select id="v2MessageBox" class="v2-field"><option value="inbox">دریافتی</option><option value="sent">ارسالی</option><option value="all">همه پیام‌های من</option></select>
+<button id="v2MessageRefresh" class="v2-btn" type="button" style="background:#667085">به‌روزرسانی صندوق پیام</button><div id="v2MessageList" class="v2-muted"></div>
+<hr><strong>تابلو اعلانات ساختمان</strong><div id="v2NoticeCompose" class="v2-hide"><label for="v2NoticeTitle">عنوان اطلاعیه</label><input id="v2NoticeTitle" class="v2-field" maxlength="160"><label for="v2NoticeBody">متن اطلاعیه</label><textarea id="v2NoticeBody" class="v2-field" rows="3" maxlength="5000"></textarea><button id="v2NoticeSubmit" class="v2-btn" type="button">انتشار اطلاعیه</button><p id="v2NoticeStatus" class="v2-error" role="status"></p></div>
+<button id="v2NoticeRefresh" class="v2-btn" type="button" style="background:#667085">نمایش تابلو</button><div id="v2NoticeList" class="v2-muted"></div>
+<hr><div id="v2RulesManage" class="v2-hide"><strong>ثبت مقررات ساختمان</strong><label for="v2RuleTitle">عنوان مقرره</label><input id="v2RuleTitle" class="v2-field" maxlength="160"><label for="v2RuleBody">متن مقرره</label><textarea id="v2RuleBody" class="v2-field" rows="3" maxlength="5000"></textarea><button id="v2RuleSubmit" class="v2-btn" type="button">ثبت مقررات</button><p id="v2RuleStatus" class="v2-error" role="status"></p></div>
+<strong>مقررات ساختمان</strong><button id="v2RuleRefresh" class="v2-btn" type="button" style="background:#667085">نمایش مقررات</button><div id="v2RuleList" class="v2-muted"></div>
+<hr><div id="v2ResolutionManage" class="v2-hide"><strong>ثبت مصوبه جلسه</strong><label for="v2ResolutionDate">تاریخ جلسه</label><input id="v2ResolutionDate" class="v2-field" type="date"><label for="v2ResolutionTitle">عنوان مصوبه</label><input id="v2ResolutionTitle" class="v2-field" maxlength="160"><label for="v2ResolutionBody">شرح مصوبه</label><textarea id="v2ResolutionBody" class="v2-field" rows="3" maxlength="5000"></textarea><label for="v2ResolutionDue">مهلت اجرا (اختیاری)</label><input id="v2ResolutionDue" class="v2-field" type="date"><button id="v2ResolutionSubmit" class="v2-btn" type="button">ثبت مصوبه</button><p id="v2ResolutionStatus" class="v2-error" role="status"></p></div>
+<strong>مصوبات و پیگیری اجرا</strong><button id="v2ResolutionRefresh" class="v2-btn" type="button" style="background:#667085">نمایش مصوبات</button><div id="v2ResolutionList" class="v2-muted"></div>
+</details>
 <button id="v2Logout" class="v2-btn v2-hide" type="button" style="margin-top:12px;background:#475467">خروج</button>
 <details id="v2PaymentsPanel" class="v2-setup v2-hide"><summary>ثبت پرداخت و مشاهده وضعیت حساب</summary>
 <p class="v2-muted">پرداخت ثبت‌شده تا زمان تأیید مدیر مالی یا رئیس از بدهی شما کم نمی‌شود. مبلغ اضافه به‌صورت بستانکاری باقی می‌ماند.</p>
