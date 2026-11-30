@@ -124,7 +124,7 @@ test('loginV2 authenticates unit number + registered mobile and stores only a to
   const db = { prepare(sql) { return { bind(...args) { return {
     async first() {
       calls.push({ sql, args, kind: 'first' });
-      if (sql.includes('FROM unit_memberships m') && sql.includes('SELECT DISTINCT u.id')) return { id: 7 };
+      if (sql.includes('SELECT DISTINCT u.id')) return { id: 7 };
       if (sql.includes('password_hash,password_salt,password_iterations')) {
         return { password_hash, password_salt: salt, password_iterations: 100000 };
       }
@@ -134,7 +134,7 @@ test('loginV2 authenticates unit number + registered mobile and stores only a to
     },
     async all() {
       calls.push({ sql, args, kind: 'all' });
-      if (sql.includes('FROM unit_memberships m') && sql.includes('SELECT DISTINCT u.id')) return { results: [{ id: 7 }] };
+      if (sql.includes('SELECT DISTINCT u.id')) return { results: [{ id: 7 }] };
       return { results: [] };
     },
     async run() { calls.push({ sql, args, kind: 'run' }); return { success: true }; }
@@ -158,12 +158,12 @@ test('loginV2 rejects a wrong password and does not create a session', async () 
   const calls = [];
   const db = { prepare(sql) { return { bind(...args) { return {
     async first() {
-      if (sql.includes('FROM unit_memberships m') && sql.includes('SELECT DISTINCT u.id')) return { id: 7 };
+      if (sql.includes('SELECT DISTINCT u.id')) return { id: 7 };
       if (sql.includes('password_hash,password_salt,password_iterations')) return { password_hash, password_salt: salt, password_iterations: 100000 };
       return null;
     },
     async all() {
-      if (sql.includes('FROM unit_memberships m') && sql.includes('SELECT DISTINCT u.id')) return { results: [{ id: 7 }] };
+      if (sql.includes('SELECT DISTINCT u.id')) return { results: [{ id: 7 }] };
       return { results: [] };
     },
     async run() { calls.push(sql); return { success: true }; }
