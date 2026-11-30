@@ -414,14 +414,14 @@ async function loadFinancialReport(){
    const card=document.createElement('div');card.style.cssText='border:1px solid #e4e7ec;border-radius:10px;padding:12px;margin:8px 0;background:#fff';
    const name=document.createElement('strong');name.textContent=f.fundCode==='monthly'?'صندوق شارژ ماهانه':'صندوق شارژ مالکانه';
    const info=document.createElement('p');info.textContent='بدهی ثبت‌شده: '+formatToman(f.billed)+' | پرداخت تأییدشده: '+formatToman(f.paid)+' | تخصیص به بدهی: '+formatToman(f.allocated);
-   const net=document.createElement('p');net.textContent='مانده بدهی پس از پرداخت: '+formatToman(f.netBalance)+' | بدهکاران: '+f.debtorCount+' | بستانکاران: '+f.creditorCount;
+   const net=document.createElement('p');net.textContent='خالص بازه (بدهی منهای پرداخت): '+formatToman(f.netBalance)+' | دارای خالص بدهی: '+f.debtorCount+' | دارای خالص بستانکاری: '+f.creditorCount;
    card.append(name,info,net);fundsBox.append(card);
   });
   const heading=document.createElement('h3');heading.textContent='ریز وضعیت مالی اشخاص به تفکیک واحد';accountsBox.append(heading);
   (data.accounts||[]).forEach(a=>{
    const row=document.createElement('div');row.style.cssText='border-bottom:1px solid #eaecf0;padding:9px 2px';
    const relation=a.relation==='owner'?'مالک':'ساکن',fund=a.fundCode==='monthly'?'ماهانه':'مالکانه';
-   const state=a.balance>0?'بدهکار '+formatToman(a.balance):a.balance<0?'بستانکار '+formatToman(-a.balance):'تسویه';
+   const state=a.balance>0?'خالص بازه بدهکار '+formatToman(a.balance):a.balance<0?'خالص بازه بستانکار '+formatToman(-a.balance):'خالص بازه: تسویه';
    row.textContent='واحد '+a.unitCode+' | '+relation+' '+a.fullName+' | '+fund+' | بدهی: '+formatToman(a.billed)+' | پرداخت: '+formatToman(a.paid)+' | '+state;
    accountsBox.append(row);
   });
