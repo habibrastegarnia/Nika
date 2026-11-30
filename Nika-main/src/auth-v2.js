@@ -123,3 +123,34 @@ export async function verifyPasswordV2(db, userId, password) {
   }
   return difference === 0;
 }
+
+// Authenticate with unit-number username and the registered mobile as initial password.
+// Returns the raw session token once; only its SHA-256 hash is persisted.
+export async function loginV2(db, username, password, {
+  nowSeconds = Math.floor(Date.now() / 1000),
+  sessionTtlSeconds = 30 * 24 * 60 * 60
+} = {}) {
+  if (typeof username !== 'string' || !/^\\d{1,8}$/.test(username) ||
+      typeof password !== 'string' || password.length < 1 || password.length > 128 ||
+      !Number.isSafeInteger(nowSeconds) || !Number.isSafeInteger(sessionTtlSeconds) ||
+      sessionTtlSeconds < 60 || sessionTtlSeconds > 90 * 24 * 60 * 60) return null;
+
+  const account = await db.prepare(
+    "SELECT id FROM users WHERE username=? AND status='active'"
+  ).bind(username).first();
+  if (!account || !(await verifyPasswordV2(db, account.id, password))) return null;
+
+  const random = new Uint8Array(32);
+  crypto.getRandomValues(random);
+  const token = encodeBase64Url(random);
+  const issuedAt = ISO(nowSeconds);
+  const expiresAt = ISO(nowSeconds + sessionTtlSeconds);
+  const tokenHash = await sha256Hex(token);
+  await db.prepare(
+    'INSERT INTO sessions (user_id,token_hash,issued_at,expires_at) VALUES (?,?,?,?)'
+  ).bind(account.id, tokenHash, issuedAt, expiresAt).run();
+
+  const user = await loadUserV2(db, account.id, nowSeconds);
+  if (!user) return null;
+  return { user, token, session_expires_at: expiresAt };
+}
