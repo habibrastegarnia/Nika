@@ -505,6 +505,27 @@ async function loadFinancialReport(){
   status.textContent='گزارش به‌روزرسانی شد. بازه: '+data.from+' تا '+data.to;
  }catch(e){status.textContent=e.message;}
 }
+
+async function loadCashLedger(){
+ const status=$('v2LedgerStatusText'),output=$('v2LedgerRows');status.textContent='در حال دریافت سوابق…';output.replaceChildren();
+ const params=new URLSearchParams({fundCode:$('v2LedgerFund').value,direction:$('v2LedgerDirection').value,status:$('v2LedgerStatus').value});
+ if($('v2LedgerFrom').value)params.set('from',$('v2LedgerFrom').value);
+ if($('v2LedgerTo').value)params.set('to',$('v2LedgerTo').value);
+ try{
+  const data=await request('/api/v2/admin/cash-ledger?'+params.toString());
+  if(!data.transactions.length){status.textContent='در این بازه گردش مالی‌ای پیدا نشد.';return;}
+  data.transactions.forEach(item=>{
+   const row=document.createElement('div');row.style.cssText='border-bottom:1px solid #eaecf0;padding:10px 2px';
+   const type=item.source_type==='payment'?'پرداخت شارژ':item.source_type==='expense_disbursement'?'پرداخت هزینه':'گردش متفرقه';
+   const direction=item.direction==='income'?'دریافت':'پرداخت';
+   const fund=item.fund_code==='monthly'?'شارژ ماهانه':'شارژ مالکانه';
+   const state=item.status==='verified'?'تأییدشده':item.status==='rejected'?'ردشده':'در انتظار بررسی';
+   row.textContent=item.occurred_at+' | '+fund+' | '+direction+' | '+type+' | '+item.title+' | '+formatToman(item.amount)+' | '+item.method+' | '+state+' | ثبت‌کننده: '+(item.recorder_name||'—')+' | بررسی‌کننده: '+(item.reviewer_name||'—')+' | '+item.reference;
+   output.append(row);
+  });
+  status.textContent=data.transactions.length+' گردش نمایش داده شد (حداکثر ۵۰۰ مورد).';
+ }catch(e){status.textContent=e.message;}
+}
 $('v2ReportLoad').addEventListener('click',loadFinancialReport);
 $('v2ReportFund').addEventListener('change',loadFinancialReport);
 $('v2CashRefresh').addEventListener('click',loadCashTransactions);
@@ -533,3 +554,5 @@ $('v2OpeningSubmit').addEventListener('click',async()=>{
   await loadFinancialReport();
  }catch(e){status.textContent=e.message;}
 });
+
+$('v2LedgerLoad').addEventListener('click',loadCashLedger);
