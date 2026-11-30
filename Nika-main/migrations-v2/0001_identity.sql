@@ -105,7 +105,8 @@ CREATE INDEX ix_user_roles_user ON user_roles(user_id, revoked_at);
 CREATE TABLE sessions (
   id INTEGER PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  token_hash TEXT NOT NULL UNIQUE,
+  token_hash TEXT NOT NULL UNIQUE
+    CHECK (length(token_hash) = 64 AND token_hash NOT GLOB '*[^0-9a-f]*'),
   issued_at TEXT NOT NULL,
   expires_at TEXT NOT NULL,
   revoked_at TEXT,
