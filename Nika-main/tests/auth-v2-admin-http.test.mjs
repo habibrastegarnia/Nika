@@ -327,3 +327,37 @@ test('v2 financial report aggregates verified payments and person liabilities wi
   await assert.rejects(()=>handleAdminV2(request('/api/v2/admin/reports/financial',{cookie:resident}),env,url('/api/v2/admin/reports/financial')),{status:403});
  }finally{DB_V2.raw.close();}
 });
+
+
+test('v2 expense disbursements require approved expense and independent chair verification; report calculates cash movement',async()=>{
+ const DB_V2=createDB({migrationsDir:'migrations-v2'}),env={DB_V2,V2_BOOTSTRAP_TOKEN:secret};
+ try{
+  const boot='/api/v2/admin/bootstrap';
+  await handleAdminV2(request(boot,{method:'POST',bootstrap:true,body:{unitCode:'101',relation:'owner',fullName:'رئیس',mobile:'09120000001'}}),env,url(boot));
+  const lp='/api/v2/auth/login',sign=async(password,unit='101')=>{const r=await handleAuthV2(request(lp,{method:'POST',body:{username:unit,password}}),env,url(lp));return 'nika_v2_session='+r.headers.get('Set-Cookie').match(/nika_v2_session=([^;]+)/)[1];};
+  const chair=await sign('09120000001');
+  await handleAdminV2(request('/api/v2/admin/users/bulk',{method:'POST',cookie:chair,body:{members:[{unitCode:'101',relation:'resident',fullName:'ساکن',mobile:'09120000002'}]}}),env,url('/api/v2/admin/users/bulk'));
+  const managerId=(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000002'").bind().first()).id;
+  await handleAdminV2(request('/api/v2/admin/roles',{method:'POST',cookie:chair,body:{userId:managerId,roleCode:'finance_manager'}}),env,url('/api/v2/admin/roles'));
+  const manager=await sign('09120000002');
+  const expense=await handleAdminV2(request('/api/v2/admin/expenses',{method:'POST',cookie:manager,body:{fundCode:'monthly',title:'تعمیر آسانسور',amount:900,splitMethod:'equal'}}),env,url('/api/v2/admin/expenses'));
+  const expenseId=(await expense.json()).expense.id;
+  const approve='/api/v2/admin/expenses/'+expenseId+'/approve';
+  await assert.rejects(()=>handleAdminV2(request(approve,{method:'POST',cookie:chair,body:{}}),env,url(approve)),{status:403});
+  await new Promise(r=>setTimeout(r,1100));
+  const otherChair=chair;
+  const chair2=await sign('09120000001');
+  await handleAdminV2(request(approve,{method:'POST',cookie:chair2,body:{}}),env,url(approve));
+  const record='/api/v2/admin/expenses/'+expenseId+'/disbursements';
+  await assert.rejects(()=>handleAdminV2(request(record,{method:'POST',cookie:manager,body:{amount:901,method:'transfer'}}),env,url(record)),{status:409});
+  const d=await handleAdminV2(request(record,{method:'POST',cookie:manager,body:{amount:900,method:'transfer',paidAt:'2026-12-15T10:00:00Z'}}),env,url(record));
+  assert.equal(d.status,201);const disbursementId=(await d.json()).disbursement.id;
+  const verify='/api/v2/admin/disbursements/'+disbursementId+'/verify';
+  await assert.rejects(()=>handleAdminV2(request(verify,{method:'POST',cookie:manager,body:{}}),env,url(verify)),{status:403});
+  await handleAdminV2(request(verify,{method:'POST',cookie:chair2,body:{}}),env,url(verify));
+  const reportUrl='/api/v2/admin/reports/financial?from=2026-12-01&to=2026-12-31&fundCode=monthly';
+  const report=await handleAdminV2(request(reportUrl,{cookie:chair2}),env,new URL('https://preview.example'+reportUrl));
+  const fund=(await report.json()).funds[0];
+  assert.equal(fund.cashIn,0);assert.equal(fund.cashOut,900);assert.equal(fund.cashMovement,-900);
+ }finally{DB_V2.raw.close();}
+});
