@@ -48,6 +48,24 @@ body{background:#f3f5f8;font-family:inherit}.v2-preview{max-width:460px;margin:8
 <button id="v2RoleRefresh" class="v2-btn" type="button" style="margin-top:8px;background:#667085">به‌روزرسانی فهرست کاربران</button>
 <p id="v2RoleStatus" class="v2-error" role="status"></p>
 </details>
+<details id="v2ChairTransferPanel" class="v2-setup v2-hide">
+<summary>انتقال ریاست هیئت‌مدیره</summary>
+<p class="v2-muted">جانشین باید مالک یا ساکن فعلی یکی از واحدها باشد. پس از انتقال، دسترسی ریاست به حساب جدید منتقل می‌شود.</p>
+<label for="v2Successor">انتخاب جانشین</label><select id="v2Successor" class="v2-field"><option value="">انتخاب کاربر</option></select>
+<button id="v2TransferSubmit" class="v2-btn" type="button">تأیید و انتقال ریاست</button>
+<p id="v2TransferStatus" class="v2-error" role="status"></p>
+</details>
+<details id="v2ReplacePanel" class="v2-setup v2-hide">
+<summary>جایگزینی مالک یا ساکن</summary>
+<p class="v2-muted">عضویت قبلی پایان می‌یابد و حساب و سوابق مالی فرد قبلی حفظ می‌شود. تاریخ و ساعت اجرا را مشخص کنید.</p>
+<label for="v2ReplaceUnit">شماره واحد</label><input id="v2ReplaceUnit" class="v2-field" inputmode="numeric" placeholder="مثلاً ۱۰۱">
+<label for="v2ReplaceRelation">نوع عضویت</label><select id="v2ReplaceRelation" class="v2-field"><option value="owner">مالک</option><option value="resident">ساکن</option></select>
+<label for="v2ReplaceName">نام و نام خانوادگی فرد جدید</label><input id="v2ReplaceName" class="v2-field">
+<label for="v2ReplaceMobile">شماره موبایل فرد جدید</label><input id="v2ReplaceMobile" class="v2-field" inputmode="tel">
+<label for="v2ReplaceEffectiveAt">تاریخ و ساعت شروع عضویت</label><input id="v2ReplaceEffectiveAt" class="v2-field" type="datetime-local">
+<button id="v2ReplaceSubmit" class="v2-btn" type="button">ثبت جایگزینی</button>
+<p id="v2ReplaceStatus" class="v2-error" role="status"></p>
+</details>
 <details class="v2-setup">
 <summary>راه‌اندازی نخستین رئیس هیئت‌مدیره</summary>
 <p class="v2-muted">این مرحله فقط یک‌بار و پس از اتصال دیتابیس مستقل انجام می‌شود. کلید راه‌اندازی را از تنظیمات محرمانه Worker آزمایشی دریافت کنید.</p>
