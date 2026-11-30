@@ -371,5 +371,73 @@ export async function handleAdminV2(request, env, url) {
     return reply({ok:true,created:toIssue.length,skippedAlreadyIssued:ids.size,period,fundCode,totalAmount:toIssue.length*rate.amount_per_unit},201);
   }
 
+
+  if(url.pathname==='/api/v2/admin/expenses' && request.method==='GET'){
+    if(!(user.roles||[]).some(x=>['chair','finance_manager'].includes(x)))throw err(403,'FINANCE_ROLE_REQUIRED','دسترسی مالی لازم است');
+    const rows=await env.DB_V2.prepare("SELECT e.id,e.title,e.total_amount,e.split_method,e.status,e.created_at,f.code AS fund_code,u.full_name AS creator_name FROM expenses e JOIN funds f ON f.id=e.fund_id JOIN users u ON u.id=e.created_by ORDER BY e.id DESC LIMIT 100").bind().all();
+    return reply({ok:true,expenses:rows.results||[]});
+  }
+  if(url.pathname==='/api/v2/admin/expenses' && request.method==='POST'){
+    if(!(user.roles||[]).some(x=>['chair','finance_manager'].includes(x)))throw err(403,'FINANCE_ROLE_REQUIRED','دسترسی مالی لازم است');
+    const body=await readJson(request,8192),fundCode=body.fundCode,title=typeof body.title==='string'?body.title.trim():'',amount=Number(body.amount),split=body.splitMethod;
+    if(!['monthly','owner'].includes(fundCode)||title.length<3||title.length>160||!Number.isSafeInteger(amount)||amount<=0||amount>100000000000||!['equal','area','headcount','custom'].includes(split))throw err(400,'INVALID_EXPENSE','مشخصات هزینه معتبر نیست');
+    const fund=await env.DB_V2.prepare("SELECT id,liable_relation FROM funds WHERE code=? AND is_active=1").bind(fundCode).first();
+    if(!fund)throw err(404,'FUND_NOT_FOUND','صندوق پیدا نشد');
+    const units=await env.DB_V2.prepare("SELECT u.id,u.code,u.area_sqm,m.user_id FROM units u JOIN unit_memberships m ON m.unit_id=u.id AND m.relation=? AND m.valid_to IS NULL WHERE u.status='active' ORDER BY u.code").bind(fund.liable_relation).all();
+    const eligible=units.results||[];
+    if(!eligible.length)throw err(409,'NO_ELIGIBLE_UNITS','واحد واجد شرایط برای تقسیم هزینه وجود ندارد');
+    let weights=eligible.map(x=>1);
+    if(split==='area'){
+      if(eligible.some(x=>!Number.isFinite(x.area_sqm)||x.area_sqm<=0))throw err(409,'UNIT_AREA_REQUIRED','برای تقسیم بر اساس متراژ، متراژ همه واحدهای مشمول باید ثبت شود');
+      weights=eligible.map(x=>x.area_sqm);
+    }else if(split==='headcount'){
+      weights=eligible.map(()=>1);
+    }else if(split==='custom'){
+      if(!Array.isArray(body.shares)||body.shares.length!==eligible.length)throw err(400,'CUSTOM_SHARES_REQUIRED','سهم سفارشی باید برای تمام واحدهای مشمول تعیین شود');
+      const map=new Map(body.shares.map(x=>[String(x.unitCode),Number(x.amount)]));
+      if(map.size!==eligible.length||eligible.some(x=>!Number.isSafeInteger(map.get(x.code))||map.get(x.code)<0)||eligible.some(x=>!map.has(x.code))||eligible.reduce((s,x)=>s+map.get(x.code),0)!==amount)throw err(400,'INVALID_CUSTOM_SHARES','جمع سهم‌های سفارشی باید دقیقاً برابر مبلغ هزینه باشد');
+    }
+    const now=new Date().toISOString().replace(/\.\d{3}Z$/,'Z');
+    let shares;
+    if(split==='custom')shares=eligible.map(x=>({unitId:x.id,userId:x.user_id,amount:Number(body.shares.find(s=>String(s.unitCode)===x.code).amount)}));
+    else{
+      const total=weights.reduce((s,x)=>s+x,0);let used=0;
+      shares=eligible.map((x,i)=>{const part=i===eligible.length-1?amount-used:Math.floor(amount*weights[i]/total);used+=part;return {unitId:x.id,userId:x.user_id,amount:part};});
+    }
+    const inserted=await env.DB_V2.prepare("INSERT INTO expenses(fund_id,title,total_amount,split_method,status,created_by,created_at) VALUES(?,?,?,?,'pending_approval',?,?)").bind(fund.id,title,amount,split,user.id,now).run();
+    const id=inserted.meta.last_row_id,statements=shares.map(x=>env.DB_V2.prepare("INSERT INTO expense_shares(expense_id,unit_id,user_id,amount,created_at) VALUES(?,?,?,?,?)").bind(id,x.unitId,x.userId,x.amount,now));
+    if(statements.length)await env.DB_V2.batch(statements);
+    return reply({ok:true,expense:{id,title,fundCode,amount,splitMethod:split,status:'pending_approval',shares:shares.length}},201);
+  }
+  const expenseApprove=url.pathname.match(/^\/api\/v2\/admin\/expenses\/(\d+)\/approve$/);
+  if(request.method==='POST'&&expenseApprove){
+    if(!(user.roles||[]).includes('chair'))throw err(403,'CHAIR_REQUIRED','تأیید نهایی هزینه فقط با رئیس هیئت‌مدیره است');
+    const id=Number(expenseApprove[1]),body=await readJson(request,2048);
+    const expense=await env.DB_V2.prepare("SELECT e.*,f.code AS fund_code FROM expenses e JOIN funds f ON f.id=e.fund_id WHERE e.id=?").bind(id).first();
+    if(!expense)throw err(404,'EXPENSE_NOT_FOUND','هزینه پیدا نشد');
+    if(expense.status!=='pending_approval')throw err(409,'EXPENSE_ALREADY_REVIEWED','این هزینه قبلاً بررسی شده است');
+    if(expense.created_by===user.id)throw err(403,'SELF_APPROVAL_FORBIDDEN','ثبت‌کننده نمی‌تواند هزینه را تأیید کند');
+    const shares=await env.DB_V2.prepare("SELECT id,user_id,amount FROM expense_shares WHERE expense_id=? ORDER BY id").bind(id).all();
+    if(!shares.results?.length||shares.results.reduce((s,x)=>s+x.amount,0)!==expense.total_amount)throw err(409,'EXPENSE_SHARES_INCOMPLETE','تقسیم سهم هزینه کامل نیست');
+    const now=new Date().toISOString().replace(/\.\d{3}Z$/,'Z'),statements=[];
+    for(const share of shares.results){
+      if(share.amount<=0)continue;
+      statements.push(env.DB_V2.prepare("INSERT INTO expense_liabilities(expense_share_id,expense_id,fund_id,user_id,amount,created_at) VALUES(?,?,?,?,?,?)").bind(share.id,id,expense.fund_id,share.user_id,share.amount,now));
+      statements.push(env.DB_V2.prepare("INSERT INTO ledger_entries(fund_id,subject_type,subject_id,entry_type,amount,ref_type,ref_id,memo,created_by,created_at) VALUES(?,'user',?,'debit',?,'expense_share',?,?,?,?)").bind(expense.fund_id,share.user_id,share.amount,share.id,'سهم هزینه: '+expense.title,user.id,now));
+    }
+    statements.push(env.DB_V2.prepare("UPDATE expenses SET status='approved',approved_by=?,approved_at=? WHERE id=? AND status='pending_approval'").bind(user.id,now,id));
+    await env.DB_V2.batch(statements);
+    return reply({ok:true,expenseId:id,status:'approved',totalAmount:expense.total_amount,shares:shares.results.length});
+  }
+  const expenseReject=url.pathname.match(/^\/api\/v2\/admin\/expenses\/(\d+)\/reject$/);
+  if(request.method==='POST'&&expenseReject){
+    if(!(user.roles||[]).includes('chair'))throw err(403,'CHAIR_REQUIRED','رد نهایی هزینه فقط با رئیس هیئت‌مدیره است');
+    const id=Number(expenseReject[1]),body=await readJson(request,2048),reason=typeof body.reason==='string'?body.reason.trim():'';
+    if(reason.length<3||reason.length>500)throw err(400,'REJECTION_REASON_REQUIRED','دلیل رد هزینه را وارد کنید');
+    const result=await env.DB_V2.prepare("UPDATE expenses SET status='rejected',override_reason=? WHERE id=? AND status='pending_approval'").bind(reason,id).run();
+    if(!result.meta.changes)throw err(404,'EXPENSE_NOT_PENDING','هزینه در انتظار بررسی پیدا نشد');
+    return reply({ok:true,expenseId:id,status:'rejected'});
+  }
+
   throw err(404, 'NOT_FOUND', 'مسیر پیدا نشد');
 }
