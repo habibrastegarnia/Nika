@@ -513,3 +513,72 @@ test('logout all sessions revokes all active sessions for the account', async ()
   assert.equal(result.revoked_sessions, 3);
   assert.match(captured.sql, /WHERE user_id=\? AND revoked_at IS NULL/);
 });
+
+
+test('building enrollment is chair-only and provisions supplied owner/resident accounts as one batch', async () => {
+  const { provisionBuildingMembersV2 } = await import('../src/auth-v2.js');
+  const calls = [];
+  let chairChecks = 0;
+  const db = {
+    prepare(sql) { return { bind(...args) { return {
+      sql, args,
+      async first() {
+        calls.push({ sql, args, kind: 'first' });
+        if (sql.includes('FROM chair_tenures')) return ++chairChecks === 1 ? { id: 1 } : null;
+        return null;
+      },
+      async all() {
+        calls.push({ sql, args, kind: 'all' });
+        if (sql.includes('SELECT id,code FROM units')) return { results: [{ id: 11, code: '101' }] };
+        if (sql.includes("SELECT id,code FROM roles")) return { results: [{ id: 1, code: 'owner' }, { id: 2, code: 'resident' }] };
+        if (sql.includes('FROM unit_memberships m JOIN units')) return { results: [] };
+        return { results: [] };
+      }
+    }; } }; },
+    async batch(statements) {
+      calls.push({ kind: 'batch', statements });
+      return statements.map(() => ({ meta: { changes: 1 } }));
+    }
+  };
+  const result = await provisionBuildingMembersV2(db, {
+    actorUserId: 7, members: [
+      { unitCode: '101', relation: 'owner', fullName: 'Owner One', mobile: '09123456789' },
+      { unitCode: '101', relation: 'resident', fullName: 'Resident One', mobile: '09123456780' }
+    ], nowSeconds: NOW
+  });
+  assert.equal(result.created, 2);
+  assert.equal(result.owners, 1);
+  assert.equal(result.residents, 1);
+  assert.equal(calls.find(x => x.kind === 'batch').statements.length, 6);
+});
+
+test('building enrollment rejects duplicate unit relation before database writes', async () => {
+  const { provisionBuildingMembersV2 } = await import('../src/auth-v2.js');
+  let batches = 0;
+  const db = { prepare(sql) { return { bind() { return { async first() {
+    return sql.includes('FROM chair_tenures') ? { id: 1 } : null;
+  } }; } }; }, async batch() { batches++; return []; } };
+  await assert.rejects(() => provisionBuildingMembersV2(db, {
+    actorUserId: 7, members: [
+      { unitCode: '101', relation: 'owner', fullName: 'Owner One', mobile: '09123456789' },
+      { unitCode: '101', relation: 'owner', fullName: 'Owner Two', mobile: '09123456780' }
+    ], nowSeconds: NOW
+  }), { message: 'DUPLICATE_UNIT_RELATION' });
+  assert.equal(batches, 0);
+});
+
+test('building enrollment rejects non-chair actors before enrollment queries', async () => {
+  const { provisionBuildingMembersV2 } = await import('../src/auth-v2.js');
+  let queries = 0, batches = 0;
+  const db = { prepare(sql) { return { bind() { return { async first() {
+    queries++;
+    return null;
+  } }; } }; }, async batch() { batches++; return []; } };
+  await assert.rejects(() => provisionBuildingMembersV2(db, {
+    actorUserId: 8, members: [
+      { unitCode: '101', relation: 'owner', fullName: 'Owner One', mobile: '09123456789' }
+    ], nowSeconds: NOW
+  }), { message: 'CHAIR_AUTH_REQUIRED' });
+  assert.equal(queries, 1);
+  assert.equal(batches, 0);
+});
