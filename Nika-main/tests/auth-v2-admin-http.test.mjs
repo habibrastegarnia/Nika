@@ -328,6 +328,11 @@ test('v2 financial report aggregates verified payments and person liabilities wi
   const secondUnitId=(await DB_V2.prepare("SELECT id FROM units WHERE code='102'").bind().first()).id;
   await DB_V2.prepare("INSERT INTO unit_memberships(unit_id,user_id,relation,valid_from,created_at) VALUES(?,?,'resident','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')")
     .bind(secondUnitId,residentId).run();
+  const ledgerPath='/api/v2/admin/cash-ledger?from=2026-12-01&to=2026-12-31&fundCode=monthly&status=verified';
+  const ledger=await handleAdminV2(request(ledgerPath,{cookie:chair}),env,new URL('https://preview.example'+ledgerPath));
+  const ledgerData=await ledger.json(),cash=ledgerData.cashSummary[0];
+  assert.equal(cash.paymentIn,400);assert.equal(cash.otherIn,0);assert.equal(cash.totalIn,400);
+  assert.equal(cash.missingOpening,true);assert.equal(cash.closingBalance,null);
   const report=await handleAdminV2(request('/api/v2/admin/reports/financial?from=2026-12-01&to=2026-12-31&fundCode=monthly',{cookie:chair}),env,new URL('https://preview.example/api/v2/admin/reports/financial?from=2026-12-01&to=2026-12-31&fundCode=monthly'));
   assert.equal(report.status,200);
   const data=await report.json(),fund=data.funds[0];
