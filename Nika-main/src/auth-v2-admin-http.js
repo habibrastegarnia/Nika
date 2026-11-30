@@ -133,7 +133,7 @@ export async function handleAdminV2(request, env, url) {
     const member=await env.DB_V2.prepare(`
       SELECT m.unit_id FROM unit_memberships m JOIN units u ON u.id=m.unit_id
       WHERE m.user_id=? AND m.relation=? AND u.code=?
-        AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>=?)
+        AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>?)
       ORDER BY m.valid_from DESC LIMIT 1
     `).bind(user.id,fund.liable_relation,user.username,paidAt,paidAt).first();
     if(!member) throw err(403,'PAYMENT_RELATION_REQUIRED','برای این واحد عضویت معتبر متناسب با نوع پرداخت پیدا نشد');
@@ -865,7 +865,7 @@ export async function handleAdminV2(request, env, url) {
       JOIN funds f ON f.id=p.fund_id
       JOIN users usr ON usr.id=p.payer_user_id
       JOIN unit_memberships m ON m.user_id=p.payer_user_id AND m.unit_id=p.unit_id
-        AND m.valid_from<=p.paid_at AND (m.valid_to IS NULL OR m.valid_to>=p.paid_at)
+        AND m.valid_from<=p.paid_at AND (m.valid_to IS NULL OR m.valid_to>p.paid_at)
       JOIN units u ON u.id=p.unit_id
       LEFT JOIN (
         SELECT payment_id,SUM(amount) AS allocated FROM (

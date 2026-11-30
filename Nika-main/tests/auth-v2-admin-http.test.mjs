@@ -866,17 +866,19 @@ test('v2 management role revocation is chair-only and preserves the unit members
 
 
 test('v2 payment eligibility treats membership end timestamp as exclusive',async()=>{
- const DB_V2=createDB({migrationsDir:'migrations-v2'});
+ const DB_V2=createDB({migrationsDir:'migrations-v2'}),env={DB_V2,V2_BOOTSTRAP_TOKEN:secret};
  try{
-  const ownerId=(await DB_V2.prepare("SELECT id FROM users WHERE 1=0").first())?.id;
-  assert.equal(ownerId,undefined);
-  const unitId=(await DB_V2.prepare("SELECT id FROM units WHERE code='101'").first()).id;
-  const resident=(await DB_V2.prepare("INSERT INTO users(username,phone,full_name,password_hash,password_salt,password_iterations,status,created_at) VALUES('101','09120000002','ساکن مرزی','x','x',100000,'active',?)").bind(iso).run()).meta.last_row_id;
-  const relation=(await DB_V2.prepare("SELECT id FROM roles WHERE code='resident'").first()).id;
-  await DB_V2.prepare("INSERT INTO user_roles(user_id,role_id,assigned_at) VALUES(?,?,?)").bind(resident,relation,iso).run();
+  const boot='/api/v2/admin/bootstrap';
+  await handleAdminV2(request(boot,{method:'POST',bootstrap:true,body:{unitCode:'101',relation:'owner',fullName:'رئیس',mobile:'09120000001'}}),env,url(boot));
+  const lp='/api/v2/auth/login',sign=async(password)=>{const r=await handleAuthV2(request(lp,{method:'POST',body:{username:'101',password}}),env,url(lp));return 'nika_v2_session='+r.headers.get('Set-Cookie').match(/nika_v2_session=([^;]+)/)[1];};
+  const chair=await sign('09120000001');
+  await handleAdminV2(request('/api/v2/admin/users/bulk',{method:'POST',cookie:chair,body:{members:[
+   {unitCode:'101',relation:'resident',fullName:'ساکن مرزی',mobile:'09120000002'}
+  ]}}),env,url('/api/v2/admin/users/bulk'));
+  const residentId=(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000002'").first()).id;
   const end=new Date(Date.parse(iso)+60_000).toISOString().replace(/\\.000Z$/,'Z');
-  await DB_V2.prepare("INSERT INTO unit_memberships(unit_id,user_id,relation,valid_from,valid_to,created_at) VALUES(?,?,'resident','2026-01-01T00:00:00Z',?,?)").bind(unitId,resident,end,iso).run();
-  const eligibleAt=async(at)=>DB_V2.prepare("SELECT m.unit_id FROM unit_memberships m JOIN units u ON u.id=m.unit_id WHERE m.user_id=? AND m.relation='resident' AND u.code='101' AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>?)").bind(resident,at,at).first();
+  await DB_V2.prepare("UPDATE unit_memberships SET valid_from='2026-01-01T00:00:00Z',valid_to=? WHERE user_id=? AND relation='resident'").bind(end,residentId).run();
+  const eligibleAt=async(at)=>DB_V2.prepare("SELECT m.unit_id FROM unit_memberships m JOIN units u ON u.id=m.unit_id WHERE m.user_id=? AND m.relation='resident' AND u.code='101' AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>?)").bind(residentId,at,at).first();
   const before=new Date(Date.parse(end)-1000).toISOString().replace(/\\.000Z$/,'Z');
   assert.ok(await eligibleAt(before));
   assert.equal(await eligibleAt(end),null);
