@@ -220,5 +220,74 @@ class SchemaV2Tests(unittest.TestCase):
               VALUES ('bootstrap',3,?,'pending',3,?)""", (grant_id, created_at))
 
 
+    def _open_initial_chair(self, now):
+        created_at = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+        expires_at = (now + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.db.execute("""INSERT INTO bootstrap_grants
+          (token_hash,created_at,expires_at) VALUES(?,?,?)""",
+          ("d" * 64, created_at, expires_at))
+        grant_id = self.db.execute(
+            "SELECT id FROM bootstrap_grants WHERE token_hash=?", ("d" * 64,)
+        ).fetchone()[0]
+        self.db.execute("""INSERT INTO chair_transfers
+          (kind,to_user_id,bootstrap_grant_id,status,requested_by,requested_at)
+          VALUES ('bootstrap',1,?,'pending',1,?)""", (grant_id, created_at))
+        transfer_id = self.db.execute(
+            "SELECT id FROM chair_transfers WHERE bootstrap_grant_id=?", (grant_id,)
+        ).fetchone()[0]
+        self.db.execute("""UPDATE chair_transfers
+          SET status='completed',completed_at=? WHERE id=?""", (created_at, transfer_id))
+        self.db.execute("""INSERT INTO chair_tenures
+          (user_id,started_at,granted_by_transfer_id) VALUES(1,?,?)""",
+          (created_at, transfer_id))
+        return created_at, self.db.execute(
+            "SELECT id FROM chair_tenures WHERE ended_at IS NULL"
+        ).fetchone()[0]
+
+    def test_chair_succession_closes_old_tenure_and_opens_only_successor(self):
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        created_at, old_tenure_id = self._open_initial_chair(now)
+        requested_at = (now + timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        completed_at = (now + timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.db.execute("""INSERT INTO chair_transfers
+          (kind,from_tenure_id,from_user_id,to_user_id,status,requested_by,requested_at)
+          VALUES('succession',?,1,2,'pending',1,?)""", (old_tenure_id, requested_at))
+        transfer_id = self.db.execute(
+            "SELECT id FROM chair_transfers WHERE kind='succession'"
+        ).fetchone()[0]
+        self.db.execute("""UPDATE chair_transfers
+          SET status='completed',completed_at=? WHERE id=?""", (completed_at, transfer_id))
+        closed = self.db.execute(
+            "SELECT ended_at,ended_by_transfer_id FROM chair_tenures WHERE id=?",
+            (old_tenure_id,)
+        ).fetchone()
+        self.assertEqual(closed, (completed_at, transfer_id))
+        self.db.execute("""INSERT INTO chair_tenures
+          (user_id,started_at,granted_by_transfer_id) VALUES(2,?,?)""",
+          (completed_at, transfer_id))
+        active = self.db.execute(
+            "SELECT user_id FROM chair_tenures WHERE ended_at IS NULL"
+        ).fetchall()
+        self.assertEqual(active, [(2,)])
+
+    def test_succession_to_non_member_is_rejected(self):
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        _, old_tenure_id = self._open_initial_chair(now)
+        requested_at = (now + timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "CHAIR_SUCCESSOR_NOT_ELIGIBLE"):
+            self.db.execute("""INSERT INTO chair_transfers
+              (kind,from_tenure_id,from_user_id,to_user_id,status,requested_by,requested_at)
+              VALUES('succession',?,1,3,'pending',1,?)""", (old_tenure_id, requested_at))
+
+    def test_succession_requires_the_current_chair_tenure(self):
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        self._open_initial_chair(now)
+        requested_at = (now + timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "ACTIVE_CHAIR_TENURE_NOT_FOUND"):
+            self.db.execute("""INSERT INTO chair_transfers
+              (kind,from_tenure_id,from_user_id,to_user_id,status,requested_by,requested_at)
+              VALUES('succession',999,1,2,'pending',1,?)""", (requested_at,))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
