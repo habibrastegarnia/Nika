@@ -353,11 +353,12 @@ test('chair succession reports a missing active chair tenure without claiming su
 test('member replacement is chair-authorized, closes old membership and preserves old account', async () => {
   const { replaceUnitMemberV2 } = await import('../src/auth-v2.js');
   const calls = [];
+  let chairChecks = 0;
   const db = {
     prepare(sql) { return { bind(...args) { return {
       async first() {
         calls.push({ sql, args, kind: 'first' });
-        if (sql.includes('FROM chair_tenures')) return { id: 2 };
+        if (sql.includes('FROM chair_tenures')) return ++chairChecks === 1 ? { id: 2 } : null;
         if (sql.includes('FROM units')) return { id: 3 };
         if (sql.includes('FROM unit_memberships')) return { id: 4, user_id: 9 };
         if (sql.includes('FROM roles')) return { id: 5 };
