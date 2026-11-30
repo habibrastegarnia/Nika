@@ -23,18 +23,25 @@ jobs:
     steps:
       - name: Check out the staging commit
         uses: actions/checkout@v4
-      - name: Verify migration file set
+      - name: Verify all v2 migration files
         shell: bash
         run: |
           set -euo pipefail
-          test -f Nika-main/migrations-v2/0001_identity.sql
-          test -f Nika-main/migrations-v2/0002_documents.sql
-          test -f Nika-main/migrations-v2/0003_units.sql
-          test -f Nika-main/migrations-v2/0004_funds_rates.sql
-          test -f Nika-main/migrations-v2/0005_charges_liabilities.sql
-          test -f Nika-main/migrations-v2/0006_ledger.sql
-          test -f Nika-main/migrations-v2/0007_payments.sql
-          test -f Nika-main/migrations-v2/0008_expenses.sql
-          test -f Nika-main/migrations-v2/0009_comms.sql
-          test -f Nika-main/migrations-v2/0010_audit_backup.sql
-          echo "All ten migration files are present."
+          for migration in \
+            0001_identity.sql \
+            0002_documents.sql \
+            0003_units.sql \
+            0004_funds_rates.sql \
+            0005_charges_liabilities.sql \
+            0006_ledger.sql \
+            0007_payments.sql \
+            0008_expenses.sql \
+            0009_comms.sql \
+            0010_audit_backup.sql \
+            0011_operational_workflows.sql
+          do
+            test -f "Nika-main/migrations-v2/$migration"
+          done
+          count=$(find Nika-main/migrations-v2 -maxdepth 1 -type f -name '*.sql' | wc -l)
+          test "$count" -eq 11
+          echo "All eleven v2 migration files are present."
