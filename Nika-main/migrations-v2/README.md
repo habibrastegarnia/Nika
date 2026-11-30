@@ -14,13 +14,15 @@ These migrations define a fresh, isolated staging schema. They are not an upgrad
 8. `0008_expenses.sql` — expenses and unit shares
 9. `0009_comms.sql` — requests, notices, messages and notifications
 10. `0010_audit_backup.sql` — append-only audit log and backup run records
+11. `0011_operational_workflows.sql` — login throttling, official calendar cache, building events, manager delegation, expense request review history/files, rules and board resolutions
 
 ## Isolation rules
 
 - Apply only to a newly provisioned, dedicated staging D1 database.
 - Do not apply to `nika-db` or `nika-staging`.
 - Do not bind these migrations to the production Worker.
-- No SQL has been run by this commit; no D1 database, secret, or deployment has been created or changed.
+- Migration 0011 is a proposed v2 application-support schema. It has not yet been executed or validated against SQLite/D1.
+- No D1 database, secret, or deployment has been created or changed.
 - Bootstrap grant rows contain only SHA-256 hashes. Raw bootstrap secrets must remain outside D1 and must never be logged.
 
 ## Important implementation contract
