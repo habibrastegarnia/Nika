@@ -32,6 +32,8 @@ function showSession(user) {
   const isChair = (user.roles || []).includes('chair');
   $('v2BulkPanel').classList.toggle('v2-hide', !isChair);
   $('v2RolesPanel').classList.toggle('v2-hide', !isChair);
+  $('v2ChairTransferPanel').classList.toggle('v2-hide', !isChair);
+  $('v2ReplacePanel').classList.toggle('v2-hide', !isChair);
   if (isChair) loadRoleUsers();
 }
 function showLogin(message = '') {
@@ -39,6 +41,8 @@ function showLogin(message = '') {
   $('v2Logout').classList.add('v2-hide');
   $('v2BulkPanel').classList.add('v2-hide');
   $('v2RolesPanel').classList.add('v2-hide');
+  $('v2ChairTransferPanel').classList.add('v2-hide');
+  $('v2ReplacePanel').classList.add('v2-hide');
   form.classList.remove('v2-hide');
   errorBox.textContent = message;
 }
@@ -106,6 +110,13 @@ async function loadRoleUsers() {
     output.textContent = 'در حال دریافت فهرست کاربران…';
     const data = await request('/api/v2/admin/users');
     roleUsers = data.users || [];
+    const successor = $('v2Successor');
+    const previousSuccessor = successor.value;
+    successor.replaceChildren(new Option('انتخاب جانشین', ''));
+    roleUsers.forEach(user => {
+      if (!(user.roles || []).includes('chair')) successor.add(new Option(user.unit_code + ' | ' + user.full_name, String(user.id)));
+    });
+    if (previousSuccessor) successor.value = previousSuccessor;
     select.replaceChildren(new Option('انتخاب کاربر', ''));
     roleUsers.forEach(user => {
       const relation = user.relation === 'owner' ? 'مالک' : 'ساکن';
@@ -169,3 +180,46 @@ $('v2Bootstrap').addEventListener('submit', async event => {
   try { const data = await call('/me'); showSession(data.user); }
   catch (error) { status.textContent = error.message; showLogin(error.message); }
 })();
+
+function localDateTimeValue(date) {
+  const pad = value => String(value).padStart(2, '0');
+  return date.getFullYear() + '-' + pad(date.getMonth()+1) + '-' + pad(date.getDate()) +
+    'T' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+}
+$('v2ReplaceEffectiveAt').value = localDateTimeValue(new Date());
+$('v2TransferSubmit').addEventListener('click', async () => {
+  const button = $('v2TransferSubmit'), output = $('v2TransferStatus');
+  const successorUserId = Number($('v2Successor').value);
+  if (!successorUserId) { output.textContent = 'ابتدا جانشین را انتخاب کنید.'; return; }
+  if (!confirm('با انتقال ریاست، دسترسی رئیس فعلی به این سمت پایان می‌یابد. ادامه می‌دهید؟')) return;
+  button.disabled = true; output.textContent = 'در حال انتقال ریاست…';
+  try {
+    await request('/api/v2/admin/chair/transfer', { method: 'POST', body: { successorUserId } });
+    output.textContent = 'ریاست با موفقیت منتقل شد.';
+    const current = await call('/me');
+    showSession(current.user);
+  } catch (error) { output.textContent = error.message; }
+  finally { button.disabled = false; }
+});
+$('v2ReplaceSubmit').addEventListener('click', async () => {
+  const button = $('v2ReplaceSubmit'), output = $('v2ReplaceStatus');
+  const unitCode = normalizeDigits($('v2ReplaceUnit').value.trim());
+  const mobile = normalizeDigits($('v2ReplaceMobile').value.trim()).replace(/[\\s-]/g, '');
+  const fullName = $('v2ReplaceName').value.trim();
+  const dateValue = $('v2ReplaceEffectiveAt').value;
+  if (!/^([1-8])0[1-4]$/.test(unitCode) || fullName.length < 2 || !/^\\d{8,15}$/.test(mobile) || !dateValue) {
+    output.textContent = 'شماره واحد، نام، موبایل و تاریخ اجرا را درست وارد کنید.'; return;
+  }
+  if (!confirm('عضویت فعلی پایان می‌یابد؛ حساب و سوابق مالی فرد قبلی حفظ خواهد شد. جایگزینی انجام شود؟')) return;
+  button.disabled = true; output.textContent = 'در حال ثبت جایگزینی…';
+  try {
+    const effectiveAt = new Date(dateValue).toISOString().replace(/\\.\\d{3}Z$/, 'Z');
+    const data = await request('/api/v2/admin/members/replace', { method: 'POST', body: {
+      unitCode, relation: $('v2ReplaceRelation').value, fullName, mobile, effectiveAt
+    }});
+    output.textContent = data.result.former_account_preserved
+      ? 'جایگزینی ثبت شد؛ حساب و سوابق فرد قبلی حفظ شده است.' : 'جایگزینی ثبت شد.';
+    await loadRoleUsers();
+  } catch (error) { output.textContent = error.message; }
+  finally { button.disabled = false; }
+});
