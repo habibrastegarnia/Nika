@@ -35,6 +35,7 @@ test('v2 preview provides chair-only bulk enrollment UI and uses the isolated ad
   assert.match(html, /v2BulkData/);
   assert.match(html, /v2BulkSubmit/);
   assert.match(js, /\/api\/v2\/admin\/users\/bulk/);
+  assert.match(js, /data\.result\.residents[\s\S]*?await loadRoleUsers\(\)/);
   assert.match(js, /roles \|\| \[\]/);
   assert.match(js, /parseBulkRows/);
   assert.match(js, /unitCode, relation, fullName, mobile/);

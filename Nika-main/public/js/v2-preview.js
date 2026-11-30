@@ -126,6 +126,7 @@ $('v2BulkSubmit').addEventListener('click', async () => {
     output.style.color = '#16845b';
     output.textContent = 'ثبت موفق: ' + data.result.created + ' کاربر (' +
       data.result.owners + ' مالک و ' + data.result.residents + ' ساکن).';
+    await loadRoleUsers();
   } catch (error) { output.textContent = error.message; }
   finally { button.disabled = false; }
 });
