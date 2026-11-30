@@ -381,6 +381,7 @@ test('member replacement is chair-authorized, closes old membership and preserve
   assert.equal(result.former_account_preserved, true);
   assert.equal(calls.filter(x => x.kind === 'batch').length, 6);
   assert.match(calls.find(x => x.kind === 'batch').sql, /UPDATE unit_memberships SET valid_to/);
+  assert.match(calls.find(x => x.kind === 'batch').sql, /valid_to IS NULL OR valid_to>\?/);
   assert.match(calls.find(x => x.kind === 'batch' && /INSERT INTO users/.test(x.sql)).sql, /INSERT INTO users/);
 });
 
