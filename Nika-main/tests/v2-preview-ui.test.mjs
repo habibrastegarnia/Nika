@@ -39,3 +39,13 @@ test('v2 preview provides chair-only bulk enrollment UI and uses the isolated ad
   assert.match(js, /parseBulkRows/);
   assert.match(js, /unitCode, relation, fullName, mobile/);
 });
+
+test('v2 preview exposes chair-only role management through isolated admin endpoints', () => {
+  assert.match(html, /v2RolesPanel/);
+  assert.match(html, /v2RoleUser/);
+  assert.match(html, /v2RoleChoice/);
+  assert.match(js, /\/api\/v2\/admin\/users/);
+  assert.match(js, /\/api\/v2\/admin\/roles/);
+  assert.match(js, /method: revoke \? 'DELETE' : 'POST'/);
+  assert.match(js, /includes\('chair'\)/);
+});
