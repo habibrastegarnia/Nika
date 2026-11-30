@@ -244,7 +244,7 @@ test('v2 payments require independent verification and allocate only to payer li
   const rate='/api/v2/admin/finance-settings';
   await handleAdminV2(request(rate,{method:'PUT',cookie:chair,body:{fundCode:'monthly',amountPerUnit:1000,validFrom:'2026-01-01'}}),env,url(rate));
   const issue='/api/v2/admin/charges/issue';
-  await handleAdminV2(request(issue,{method:'POST',cookie:chair,body:{fundCode:'monthly',period:'2026-01'}}),env,url(issue));
+  await handleAdminV2(request(issue,{method:'POST',cookie:chair,body:{fundCode:'monthly',period:'2026-12'}}),env,url(issue));
   const resident=await sign('09120000002'),pay='/api/v2/payments';
   const recorded=await handleAdminV2(request(pay,{method:'POST',cookie:resident,body:{fundCode:'monthly',amount:1500,method:'transfer'}}),env,url(pay));
   assert.equal(recorded.status,201);const id=(await recorded.json()).payment.id;
