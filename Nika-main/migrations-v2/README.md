@@ -62,7 +62,7 @@ Before v2 can be exercised online, all of the following must be completed delibe
 1. Provision a **new** D1 database dedicated to the v2 preview. Do not reuse `nika-db` or `nika-staging`.
 2. Apply migrations `0001_identity.sql` through `0016_fund_cash_transactions.sql` to that new database and verify the migration list.
 3. Bind that database to the preview Worker as `DB_V2`; keep the existing legacy `DB` binding separate and do not point either binding at production.
-4. Configure the v2 bootstrap secret on the preview Worker only. Do not put it in browser code, repository files, workflow logs, or D1.
+4. Configure `V2_BOOTSTRAP_TOKEN` as a secret on the preview Worker only. The bootstrap endpoint reads this exact environment binding and compares it with the `X-Nika-Bootstrap` request header. Do not put the raw token in browser code, repository files, workflow logs, or D1. The legacy `JWT_SECRET` and `BOOTSTRAP_KEY` names belong to the legacy API/configuration path; they do not satisfy the v2 bootstrap endpoint.
 5. Verify the preview reports the v2 database as configured before creating synthetic test accounts.
 
 Until those steps are complete, the v2 login page is a code-level preview only, not an online login service.
