@@ -443,5 +443,91 @@ export async function handleAdminV2(request, env, url) {
     return reply({ok:true,expenseId:id,status:'rejected'});
   }
 
+
+  if (request.method === 'GET' && url.pathname === '/api/v2/admin/reports/financial') {
+    if (!(user.roles || []).some(x => ['chair', 'finance_manager'].includes(x))) {
+      throw err(403, 'FINANCE_ROLE_REQUIRED', 'دسترسی مالی لازم است');
+    }
+    const from = url.searchParams.get('from') || '0001-01-01';
+    const to = url.searchParams.get('to') || '9999-12-31';
+    const fundCode = url.searchParams.get('fundCode') || 'all';
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(from) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(to) ||
+        from > to || !['all', 'monthly', 'owner'].includes(fundCode)) {
+      throw err(400, 'INVALID_REPORT_FILTER', 'بازه زمانی یا صندوق انتخاب‌شده معتبر نیست');
+    }
+    const rows = await env.DB_V2.prepare(`
+      SELECT f.code AS fund_code,u.code AS unit_code,l.user_id,usr.full_name,
+        f.liable_relation AS relation,l.amount AS billed,0 AS paid,0 AS allocated
+      FROM charge_liabilities l
+      JOIN charges c ON c.id=l.charge_id
+      JOIN funds f ON f.id=c.fund_id
+      JOIN units u ON u.id=c.unit_id
+      JOIN users usr ON usr.id=l.user_id
+      WHERE date(c.period_start) BETWEEN date(?) AND date(?)
+        AND (?='all' OR f.code=?)
+      UNION ALL
+      SELECT f.code,u.code,l.user_id,usr.full_name,f.liable_relation,
+        l.amount,0,0
+      FROM expense_liabilities l
+      JOIN expenses e ON e.id=l.expense_id AND e.status='approved'
+      JOIN funds f ON f.id=l.fund_id
+      JOIN expense_shares s ON s.id=l.expense_share_id
+      JOIN units u ON u.id=s.unit_id
+      JOIN users usr ON usr.id=l.user_id
+      WHERE date(e.approved_at) BETWEEN date(?) AND date(?)
+        AND (?='all' OR f.code=?)
+      UNION ALL
+      SELECT f.code,u.code,p.payer_user_id,usr.full_name,m.relation,
+        0,p.amount,COALESCE(pa.allocated,0)
+      FROM payments p
+      JOIN funds f ON f.id=p.fund_id
+      JOIN users usr ON usr.id=p.payer_user_id
+      JOIN unit_memberships m ON m.user_id=p.payer_user_id
+        AND m.valid_from<=p.paid_at AND (m.valid_to IS NULL OR m.valid_to>=p.paid_at)
+      JOIN units u ON u.id=m.unit_id
+      LEFT JOIN (
+        SELECT payment_id,SUM(amount) AS allocated FROM (
+          SELECT payment_id,amount FROM payment_allocations
+          UNION ALL
+          SELECT payment_id,amount FROM expense_payment_allocations
+        ) GROUP BY payment_id
+      ) pa ON pa.payment_id=p.id
+      WHERE p.status='verified' AND date(p.paid_at) BETWEEN date(?) AND date(?)
+        AND (?='all' OR f.code=?)
+      ORDER BY unit_code,relation,full_name
+    `).bind(from,to,fundCode,fundCode,from,to,fundCode,fundCode,from,to,fundCode,fundCode).all();
+
+    const accountMap = new Map();
+    for (const row of rows.results || []) {
+      const key = [row.fund_code,row.unit_code,row.relation,row.user_id].join('|');
+      let item = accountMap.get(key);
+      if (!item) {
+        item = { fundCode:row.fund_code,unitCode:row.unit_code,relation:row.relation,
+          userId:row.user_id,fullName:row.full_name,billed:0,paid:0,allocated:0 };
+        accountMap.set(key,item);
+      }
+      item.billed += Number(row.billed || 0);
+      item.paid += Number(row.paid || 0);
+      item.allocated += Number(row.allocated || 0);
+    }
+    const accounts = [...accountMap.values()].map(x => ({
+      ...x, balance:x.billed-x.paid,
+      outstanding:Math.max(0,x.billed-x.allocated),
+      credit:Math.max(0,x.paid-x.billed)
+    })).sort((a,b)=>a.unitCode.localeCompare(b.unitCode)||
+      a.relation.localeCompare(b.relation)||a.fullName.localeCompare(b.fullName));
+    const funds = ['monthly','owner'].filter(code=>fundCode==='all'||fundCode===code).map(code=>{
+      const list=accounts.filter(x=>x.fundCode===code);
+      const total=list.reduce((s,x)=>({billed:s.billed+x.billed,paid:s.paid+x.paid,
+        allocated:s.allocated+x.allocated}),{billed:0,paid:0,allocated:0});
+      return {fundCode:code,...total,netBalance:total.billed-total.paid,
+        outstanding:Math.max(0,total.billed-total.allocated),
+        credit:Math.max(0,total.paid-total.billed),
+        debtorCount:list.filter(x=>x.balance>0).length,
+        creditorCount:list.filter(x=>x.balance<0).length};
+    });
+    return reply({ok:true,from,to,fundCode,funds,accounts});
+  }
+
   throw err(404, 'NOT_FOUND', 'مسیر پیدا نشد');
 }
