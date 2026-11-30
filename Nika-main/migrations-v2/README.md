@@ -115,3 +115,13 @@ The legacy application uses `Nika-main/migrations`. The fresh v2 schema lives in
 
 
 - Migration 0013 adds separate expense-liability payment allocations so verified payments can settle both issued charges and approved expense shares without mixing their source records.
+
+
+## Financial reports (read-only)
+
+- `GET /api/v2/admin/reports/financial` is available to the chair and finance manager.
+- Optional filters: `from=YYYY-MM-DD`, `to=YYYY-MM-DD`, and `fundCode=all|monthly|owner`.
+- The response aggregates charge liabilities, approved expense liabilities, verified payments, and payment allocations by fund and by unit/person. Historical account identities remain separate; balances are never reassigned to a replacement owner or resident.
+- The report's `netBalance` is the net flow within the selected date range (billed liabilities minus verified payments), not the bank/cash balance of the fund. Actual cash-on-hand reporting requires a separate record of expense disbursements; approved expense shares are liabilities and are not treated as cash paid out.
+- Pending or rejected payments and unapproved expenses are excluded.
+- This endpoint is read-only and uses `DB_V2` only. It has not been connected to or executed against Cloudflare D1.
