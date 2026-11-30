@@ -255,3 +255,51 @@ test('loginV2 excludes accounts whose unit membership has ended', async () => {
   assert.match(calls[0].sql, /m\.valid_to IS NULL OR m\.valid_to>\?/);
   assert.deepEqual(calls[0].args, ['101', '101', nowIso, nowIso]);
 });
+
+
+test('only the current chair can assign an allowed management role to an active unit member', async () => {
+  const { assignManagementRoleV2 } = await import('../src/auth-v2.js');
+  const calls = [];
+  const db = { prepare(sql) { return { bind(...args) { return {
+    async first() {
+      calls.push({ sql, args, kind: 'first' });
+      if (sql.includes('FROM chair_tenures')) return { id: 2 };
+      if (sql.includes('FROM users WHERE id=')) return { id: 8 };
+      if (sql.includes('FROM unit_memberships')) return { id: 14 };
+      if (sql.includes('FROM roles')) return { id: 4 };
+      if (sql.includes('FROM user_roles')) return null;
+      return null;
+    },
+    async run() { calls.push({ sql, args, kind: 'run' }); return { meta: { changes: 1 } }; }
+  }; } }; } };
+  const result = await assignManagementRoleV2(db, {
+    actorUserId: 7, targetUserId: 8, roleCode: 'finance_manager', nowSeconds: NOW
+  });
+  assert.deepEqual(result, { target_user_id: 8, role_code: 'finance_manager', assigned: true });
+  const insert = calls.find(x => x.kind === 'run');
+  assert.match(insert.sql, /INSERT INTO user_roles/);
+  assert.deepEqual(insert.args, [8, 4, 7, nowIso]);
+});
+
+test('management role assignment rejects non-chair actors and never writes', async () => {
+  const { assignManagementRoleV2 } = await import('../src/auth-v2.js');
+  let writes = 0;
+  const db = { prepare(sql) { return { bind() { return {
+    async first() { if (sql.includes('FROM chair_tenures')) return null; return null; },
+    async run() { writes++; return { meta: { changes: 1 } }; }
+  }; } }; } };
+  await assert.rejects(() => assignManagementRoleV2(db, {
+    actorUserId: 99, targetUserId: 8, roleCode: 'board_member', nowSeconds: NOW
+  }), { message: 'CHAIR_AUTH_REQUIRED' });
+  assert.equal(writes, 0);
+});
+
+test('chair role can never be assigned through management role helper', async () => {
+  const { assignManagementRoleV2 } = await import('../src/auth-v2.js');
+  let queries = 0;
+  const db = { prepare() { queries++; throw new Error('must reject before database access'); } };
+  await assert.rejects(() => assignManagementRoleV2(db, {
+    actorUserId: 7, targetUserId: 8, roleCode: 'chair', nowSeconds: NOW
+  }), { name: 'TypeError', message: 'INVALID_MANAGEMENT_ROLE_CHANGE' });
+  assert.equal(queries, 0);
+});
