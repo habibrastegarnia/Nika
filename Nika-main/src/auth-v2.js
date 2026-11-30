@@ -629,3 +629,67 @@ export async function completeChairBootstrapV2(db, {
   }
   return { user_id: userId, role: 'chair', started_at: now, completed: true };
 }
+
+
+// Create the first building member and chair in one atomic D1 batch.
+// The one-time bootstrap secret is supplied by the deployment environment,
+// while only its SHA-256 hash is written to the isolated database.
+export async function bootstrapInitialChairV2(db, {
+  bootstrapToken, unitCode, relation, fullName, mobile,
+  nowSeconds = Math.floor(Date.now() / 1000)
+}) {
+  if (typeof bootstrapToken !== 'string' || bootstrapToken.length < 24 || bootstrapToken.length > 256 ||
+      typeof unitCode !== 'string' || !/^([1-8])0[1-4]$/.test(unitCode) ||
+      !['owner', 'resident'].includes(relation) ||
+      typeof fullName !== 'string' || fullName.trim().length < 2 || fullName.trim().length > 120 ||
+      typeof mobile !== 'string' || !/^\\d{8,15}$/.test(mobile) ||
+      !Number.isSafeInteger(nowSeconds)) throw new TypeError('INVALID_INITIAL_CHAIR');
+  const unit = await db.prepare("SELECT id FROM units WHERE code=? AND status='active'").bind(unitCode).first();
+  if (!unit) throw new Error('UNIT_NOT_FOUND');
+  const now = ISO(nowSeconds);
+  const expires = ISO(nowSeconds + 600);
+  const tokenHash = await sha256Hex(bootstrapToken);
+  const salt = randomHexV2(32);
+  const passwordHash = await deriveInitialMobilePasswordHashV2(mobile, salt);
+  const publicId = randomHexV2(16);
+  const results = await db.batch([
+    db.prepare(`INSERT INTO bootstrap_grants(token_hash,created_at,expires_at)
+      SELECT ?,?,? WHERE NOT EXISTS(SELECT 1 FROM users)
+        AND NOT EXISTS(SELECT 1 FROM chair_tenures WHERE ended_at IS NULL)`)
+      .bind(tokenHash, now, expires),
+    db.prepare(`INSERT INTO users
+      (public_id,username,full_name,phone,password_hash,password_salt,password_iterations,
+       must_change_password,status,created_at,updated_at)
+      SELECT ?,?,?,?,?,?,100000,0,'active',?,?
+      WHERE NOT EXISTS(SELECT 1 FROM users)
+        AND EXISTS(SELECT 1 FROM bootstrap_grants WHERE token_hash=? AND consumed_at IS NULL)`)
+      .bind(publicId, unitCode, fullName.trim(), mobile, passwordHash, salt, now, now, tokenHash),
+    db.prepare(`INSERT INTO user_roles(user_id,role_id,granted_at)
+      SELECT u.id,r.id,? FROM users u JOIN roles r ON r.code=?
+      WHERE u.public_id=? AND r.is_assignable=1`)
+      .bind(now, relation, publicId),
+    db.prepare(`INSERT INTO unit_memberships(unit_id,user_id,relation,valid_from,created_at)
+      SELECT ?,u.id,?,?,? FROM users u WHERE u.public_id=?`)
+      .bind(unit.id, relation, now, now, publicId),
+    db.prepare(`INSERT INTO chair_transfers(kind,to_user_id,bootstrap_grant_id,status,requested_by,requested_at)
+      SELECT 'bootstrap',u.id,g.id,'pending',u.id,?
+      FROM users u JOIN bootstrap_grants g ON g.token_hash=?
+      WHERE u.public_id=? AND g.consumed_at IS NULL
+        AND NOT EXISTS(SELECT 1 FROM chair_tenures WHERE ended_at IS NULL)`)
+      .bind(now, tokenHash, publicId),
+    db.prepare(`UPDATE chair_transfers SET status='completed',completed_at=?
+      WHERE kind='bootstrap' AND status='pending' AND to_user_id=(SELECT id FROM users WHERE public_id=?)
+        AND bootstrap_grant_id=(SELECT id FROM bootstrap_grants WHERE token_hash=? AND consumed_at IS NULL)`)
+      .bind(now, publicId, tokenHash),
+    db.prepare(`INSERT INTO chair_tenures(user_id,started_at,granted_by_transfer_id)
+      SELECT to_user_id,completed_at,id FROM chair_transfers
+      WHERE kind='bootstrap' AND status='completed' AND to_user_id=(SELECT id FROM users WHERE public_id=?)
+        AND completed_at=?`)
+      .bind(publicId, now)
+  ]);
+  if (!Array.isArray(results) || results.length !== 7 || results.some(x => !x?.meta?.changes)) {
+    throw new Error('INITIAL_CHAIR_BOOTSTRAP_NOT_COMPLETED');
+  }
+  const user = await loadUserV2(db, (await db.prepare('SELECT id FROM users WHERE public_id=?').bind(publicId).first()).id, nowSeconds);
+  return { user, completed: true };
+}
