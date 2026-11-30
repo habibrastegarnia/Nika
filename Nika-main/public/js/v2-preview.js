@@ -36,6 +36,7 @@ function showSession(user) {
   $('v2ReplacePanel').classList.toggle('v2-hide', !isChair);
   $('v2BuildingPanel').classList.toggle('v2-hide', !isChair);
   $('v2FinancePanel').classList.toggle('v2-hide', !isChair);
+  $('v2ChargePanel').classList.toggle('v2-hide', !isChair);
   if (isChair) loadFinanceSettings();
   if (isChair) loadBuildingProfile();
   if (isChair) loadRoleUsers();
@@ -49,6 +50,7 @@ function showLogin(message = '') {
   $('v2ReplacePanel').classList.add('v2-hide');
   $('v2BuildingPanel').classList.add('v2-hide');
   $('v2FinancePanel').classList.add('v2-hide');
+  $('v2ChargePanel').classList.add('v2-hide');
   form.classList.remove('v2-hide');
   errorBox.textContent = message;
 }
@@ -349,3 +351,31 @@ async function saveFundRate(code) {
 }
 $('v2MonthlySave').addEventListener('click', () => saveFundRate('monthly'));
 $('v2OwnerSave').addEventListener('click', () => saveFundRate('owner'));
+
+let currentChargePreview=null;
+async function previewCharges(){
+ const fundCode=$('v2ChargeFund').value,period=$('v2ChargePeriod').value,out=$('v2ChargePreviewResult'),button=$('v2ChargeIssue');
+ button.disabled=true;currentChargePreview=null;
+ if(!period){out.textContent='ماه شارژ را انتخاب کنید.';return;}
+ out.textContent='در حال بررسی واحدها و نرخ معتبر…';
+ try{
+  const data=await request('/api/v2/admin/charges/preview?fundCode='+encodeURIComponent(fundCode)+'&period='+encodeURIComponent(period));
+  currentChargePreview=data;
+  out.textContent='نرخ هر واحد: '+formatToman(data.rate.amountPerUnit)+' | واحدهای فعال: '+data.activeUnitCount+' | واجد شرایط: '+data.eligibleUnitCount+' | قبلاً صادرشده: '+data.alreadyIssuedCount+' | قابل صدور: '+data.toIssueCount+' | جمع کل: '+formatToman(data.totalAmount)+(data.missingMembershipUnits.length?' | فاقد عضو واجد شرایط در تمام ماه: '+data.missingMembershipUnits.join('، '):'');
+  button.disabled=data.toIssueCount===0;
+ }catch(e){out.textContent=e.message;}
+}
+$('v2ChargePreview').addEventListener('click',previewCharges);
+$('v2ChargeFund').addEventListener('change',()=>{currentChargePreview=null;$('v2ChargeIssue').disabled=true;});
+$('v2ChargePeriod').addEventListener('change',()=>{currentChargePreview=null;$('v2ChargeIssue').disabled=true;});
+$('v2ChargeIssue').addEventListener('click',async()=>{
+ if(!currentChargePreview||!currentChargePreview.toIssueCount)return;
+ const p=currentChargePreview,button=$('v2ChargeIssue'),out=$('v2ChargeStatus');
+ if(!confirm('برای '+p.toIssueCount+' واحد، جمعاً '+formatToman(p.totalAmount)+' شارژ صادر شود؟'))return;
+ button.disabled=true;out.textContent='در حال صدور شارژ و ثبت بدهی‌ها…';
+ try{
+  const result=await request('/api/v2/admin/charges/issue',{method:'POST',body:{fundCode:p.fundCode,period:p.period}});
+  out.textContent='صدور انجام شد: '+result.created+' بدهی ثبت شد؛ مبلغ کل '+formatToman(result.totalAmount)+'.';
+  await previewCharges();
+ }catch(e){out.textContent=e.message;button.disabled=false;}
+});
