@@ -29,12 +29,16 @@ function showSession(user) {
     'نقش‌ها: ' + ((user.roles || []).join('، ') || 'بدون نقش'),
     memberships.length ? 'واحد: ' + memberships.join('، ') : 'عضویت واحد ثبت نشده'].join(' | ');
   status.textContent = 'ورود به نسخه آزمایشی برقرار است.';
-  $('v2BulkPanel').classList.toggle('v2-hide', !(user.roles || []).includes('chair'));
+  const isChair = (user.roles || []).includes('chair');
+  $('v2BulkPanel').classList.toggle('v2-hide', !isChair);
+  $('v2RolesPanel').classList.toggle('v2-hide', !isChair);
+  if (isChair) loadRoleUsers();
 }
 function showLogin(message = '') {
   $('v2Session').classList.add('v2-hide');
   $('v2Logout').classList.add('v2-hide');
   $('v2BulkPanel').classList.add('v2-hide');
+  $('v2RolesPanel').classList.add('v2-hide');
   form.classList.remove('v2-hide');
   errorBox.textContent = message;
 }
