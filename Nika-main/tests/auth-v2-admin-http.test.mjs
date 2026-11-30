@@ -898,7 +898,7 @@ test('v2 expense allocation excludes memberships whose end time has passed',asyn
   ]}}),env,url('/api/v2/admin/users/bulk'));
   const residentId=(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000002'").first()).id;
   const yesterday=new Date(Date.parse(iso)-86_400_000).toISOString().replace(/\\.000Z$/,'Z');
-  await DB_V2.prepare("UPDATE unit_memberships SET valid_to=? WHERE user_id=? AND relation='resident'").bind(yesterday,residentId).run();
+  await DB_V2.prepare("UPDATE unit_memberships SET valid_from='2026-01-01T00:00:00Z',valid_to=? WHERE user_id=? AND relation='resident'").bind(yesterday,residentId).run();
   const response=await handleAdminV2(request('/api/v2/admin/expenses',{method:'POST',cookie:chair,body:{
    fundCode:'monthly',title:'هزینه آزمایشی',amount:1000,splitMethod:'equal'
   }}),env,url('/api/v2/admin/expenses'));
