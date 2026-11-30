@@ -970,19 +970,26 @@ export async function handleAdminV2(request, env, url) {
   }
 
   if(url.pathname==='/api/v2/message-recipients'&&request.method==='GET'){
-    const rows=await env.DB_V2.prepare(`SELECT DISTINCT u.id,u.full_name,
-      CASE WHEN EXISTS(SELECT 1 FROM chair_tenures c WHERE c.user_id=u.id AND c.ended_at IS NULL) THEN 'chair'
-      ELSE (SELECT r.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id AND ur.revoked_at IS NULL AND r.code IN ('board_member','exec_manager','finance_manager') ORDER BY CASE r.code WHEN 'board_member' THEN 1 WHEN 'exec_manager' THEN 2 ELSE 3 END LIMIT 1) END AS role_code
-      FROM users u WHERE u.status='active' AND (EXISTS(SELECT 1 FROM chair_tenures c WHERE c.user_id=u.id AND c.ended_at IS NULL)
-      OR EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id AND ur.revoked_at IS NULL AND r.code IN ('board_member','exec_manager','finance_manager')))
-      ORDER BY role_code,u.full_name`).all();
+    const rows=manager
+      ? await env.DB_V2.prepare(`SELECT DISTINCT u.id,u.full_name,un.code AS unit_code,'resident' AS role_code
+          FROM users u JOIN unit_memberships m ON m.user_id=u.id AND m.valid_to IS NULL
+          JOIN units un ON un.id=m.unit_id WHERE u.status='active' AND u.id<>?
+          ORDER BY un.code,u.full_name`).bind(user.id).all()
+      : await env.DB_V2.prepare(`SELECT DISTINCT u.id,u.full_name,
+          CASE WHEN EXISTS(SELECT 1 FROM chair_tenures c WHERE c.user_id=u.id AND c.ended_at IS NULL) THEN 'chair'
+          ELSE (SELECT r.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id AND ur.revoked_at IS NULL AND r.code IN ('board_member','exec_manager','finance_manager') ORDER BY CASE r.code WHEN 'board_member' THEN 1 WHEN 'exec_manager' THEN 2 ELSE 3 END LIMIT 1) END AS role_code
+          FROM users u WHERE u.status='active' AND u.id<>? AND (EXISTS(SELECT 1 FROM chair_tenures c WHERE c.user_id=u.id AND c.ended_at IS NULL)
+          OR EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id AND ur.revoked_at IS NULL AND r.code IN ('board_member','exec_manager','finance_manager')))
+          ORDER BY role_code,u.full_name`).bind(user.id).all();
     return reply({ok:true,recipients:rows.results||[]});
   }
   if(url.pathname==='/api/v2/messages'&&request.method==='POST'){
     const body=await readJson(request,4096),recipientId=Number(body.recipientId),message=typeof body.body==='string'?body.body.trim():'';
     if(!Number.isSafeInteger(recipientId)||recipientId<=0||message.length<1||message.length>3000)throw err(400,'INVALID_MESSAGE','گیرنده یا متن پیام معتبر نیست');
-    const recipient=await env.DB_V2.prepare("SELECT u.id FROM users u WHERE u.id=? AND u.status='active' AND (EXISTS(SELECT 1 FROM chair_tenures c WHERE c.user_id=u.id AND c.ended_at IS NULL) OR EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id AND ur.revoked_at IS NULL AND r.code IN ('board_member','exec_manager','finance_manager')))").bind(recipientId).first();
-    if(!recipient)throw err(400,'INVALID_MESSAGE_RECIPIENT','پیام فقط به یکی از مدیران فعال ساختمان ارسال می‌شود');
+    const recipient=manager
+      ? await env.DB_V2.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(recipientId).first()
+      : await env.DB_V2.prepare("SELECT u.id FROM users u WHERE u.id=? AND u.status='active' AND (EXISTS(SELECT 1 FROM chair_tenures c WHERE c.user_id=u.id AND c.ended_at IS NULL) OR EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id AND ur.revoked_at IS NULL AND r.code IN ('board_member','exec_manager','finance_manager')))").bind(recipientId).first();
+    if(!recipient)throw err(400,'INVALID_MESSAGE_RECIPIENT',manager?'گیرنده پیام معتبر نیست':'پیام فقط به یکی از مدیران فعال ساختمان ارسال می‌شود');
     if(recipientId===user.id)throw err(400,'INVALID_MESSAGE_RECIPIENT','ارسال پیام به خودتان مجاز نیست');
     const now=stamp(),insert=await env.DB_V2.prepare('INSERT INTO messages(sender_id,recipient_id,body,board_requested,created_at) VALUES(?,?,?,?,?)').bind(user.id,recipientId,message,body.boardRequested?1:0,now).run();
     return reply({ok:true,message:{id:insert.meta.last_row_id,recipientId,boardRequested:!!body.boardRequested,createdAt:now}},201);
@@ -993,6 +1000,7 @@ export async function handleAdminV2(request, env, url) {
     const where=box==='inbox'?'m.recipient_id=?':box==='sent'?'m.sender_id=?':'(m.sender_id=? OR m.recipient_id=?)';
     const bind=box==='all'?[user.id,user.id]:[user.id];
     const rows=await env.DB_V2.prepare(`SELECT m.id,m.sender_id,m.recipient_id,m.body,m.board_requested,m.board_approved_at,m.read_at,m.created_at,s.full_name AS sender_name,r.full_name AS recipient_name FROM messages m JOIN users s ON s.id=m.sender_id JOIN users r ON r.id=m.recipient_id WHERE ${where} ORDER BY m.created_at DESC,m.id DESC LIMIT 200`).bind(...bind).all();
+    if(box==='inbox'||box==='all')await env.DB_V2.prepare('UPDATE messages SET read_at=? WHERE recipient_id=? AND read_at IS NULL').bind(stamp(),user.id).run();
     return reply({ok:true,box,messages:rows.results||[]});
   }
   const approveBoard=url.pathname.match(/^\/api\/v2\/admin\/messages\/(\d+)\/board-approve$/);
