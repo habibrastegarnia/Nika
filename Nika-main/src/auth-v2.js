@@ -137,9 +137,13 @@ export async function loginV2(db, username, password, {
 
   // A unit has both an owner and a resident; both accounts intentionally share
   // the unit-number username. The registered mobile distinguishes the account.
-  const candidates = await db.prepare(
-    "SELECT id FROM users WHERE username=? AND status='active' ORDER BY id"
-  ).bind(username).all();
+  const now = ISO(nowSeconds);
+  const candidates = await db.prepare(`SELECT DISTINCT u.id FROM users u
+    JOIN unit_memberships m ON m.user_id=u.id
+    JOIN units un ON un.id=m.unit_id
+    WHERE u.username=? AND u.status='active' AND un.code=?
+      AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>?)
+    ORDER BY u.id`).bind(username, username, now, now).all();
   let accountId = null;
   for (const candidate of candidates.results || []) {
     if (await verifyPasswordV2(db, candidate.id, password)) {
