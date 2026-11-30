@@ -524,6 +524,22 @@ async function loadFinancialReport(){
  }catch(e){status.textContent=e.message;}
 }
 
+async function loadFinancialAudit(){
+ const status=$('v2AuditStatus'),output=$('v2AuditResults');
+ status.textContent='در حال کنترل اطلاعات مالی…';output.replaceChildren();
+ try{
+  const data=await request('/api/v2/admin/financial-audit');
+  (data.checks||[]).forEach(check=>{
+   const row=document.createElement('div');row.style.cssText='border-bottom:1px solid #eaecf0;padding:9px 2px';
+   const title=document.createElement('strong');title.textContent=(check.ok?'✓ ':'⚠ ')+check.title;
+   const count=document.createElement('p');count.textContent=check.count===0?'موردی پیدا نشد.':'تعداد موارد نیازمند بررسی: '+check.count;
+   row.append(title,count);
+   (check.samples||[]).forEach(sample=>{const detail=document.createElement('small');detail.style.display='block';detail.textContent='شناسه '+sample.reference+' | مقدار ثبت‌شده: '+sample.actual+' | مقدار مورد انتظار: '+sample.expected;row.append(detail);});
+   output.append(row);
+  });
+  status.textContent=data.passed?'کنترل کامل شد؛ مغایرتی در موارد بررسی‌شده پیدا نشد.':'کنترل کامل شد؛ '+data.issueCount+' مورد نیازمند بررسی پیدا شد.';
+ }catch(e){status.textContent=e.message;}
+}
 async function loadCashLedger(){
  const status=$('v2LedgerStatusText'),output=$('v2LedgerRows');status.textContent='در حال دریافت سوابق…';output.replaceChildren();
  const params=new URLSearchParams({fundCode:$('v2LedgerFund').value,direction:$('v2LedgerDirection').value,status:$('v2LedgerStatus').value});
@@ -570,6 +586,7 @@ async function loadUnitFinancialAccount(){
 }
 $('v2AccountLoad').addEventListener('click',loadUnitFinancialAccount);
 $('v2ReportLoad').addEventListener('click',loadFinancialReport);
+$('v2AuditLoad').addEventListener('click',loadFinancialAudit);
 $('v2ReportFund').addEventListener('change',loadFinancialReport);
 $('v2CashRefresh').addEventListener('click',loadCashTransactions);
 $('v2CashSubmit').addEventListener('click',async()=>{
