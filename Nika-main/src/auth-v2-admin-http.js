@@ -227,5 +227,44 @@ export async function handleAdminV2(request, env, url) {
     return reply({ ok: true, unit });
   }
 
+
+  if (url.pathname === '/api/v2/admin/finance-settings' && request.method === 'GET') {
+    if (!(user.roles || []).includes('chair')) throw err(403, 'CHAIR_REQUIRED', 'فقط رئیس فعلی هیئت‌مدیره مجاز است');
+    const funds = await env.DB_V2.prepare(`SELECT f.id,f.code,f.title,f.liable_relation,f.default_split_method,f.is_active,
+      r.id AS rate_id,r.amount_per_unit,r.valid_from,r.valid_to
+      FROM funds f LEFT JOIN fund_rates r ON r.fund_id=f.id AND r.valid_to IS NULL
+      ORDER BY CASE f.code WHEN 'monthly' THEN 1 ELSE 2 END`).bind().all();
+    return reply({ ok: true, funds: funds.results || [] });
+  }
+
+  if (url.pathname === '/api/v2/admin/finance-settings' && request.method === 'PUT') {
+    if (!(user.roles || []).includes('chair')) throw err(403, 'CHAIR_REQUIRED', 'فقط رئیس فعلی هیئت‌مدیره مجاز است');
+    const body = await readJson(request, 4096);
+    const code = body.fundCode;
+    const amount = Number(body.amountPerUnit);
+    const validFrom = typeof body.validFrom === 'string' ? body.validFrom : '';
+    if (!['monthly','owner'].includes(code) || !Number.isSafeInteger(amount) || amount <= 0 ||
+        !/^\\d{4}-\\d{2}-\\d{2}$/.test(validFrom) ||
+        !Number.isFinite(Date.parse(validFrom + 'T00:00:00Z')) ||
+        new Date(validFrom + 'T00:00:00Z').toISOString().slice(0,10) !== validFrom) {
+      throw err(400, 'INVALID_FUND_RATE', 'نوع صندوق، مبلغ یا تاریخ شروع معتبر نیست');
+    }
+    const fund = await env.DB_V2.prepare('SELECT id FROM funds WHERE code=? AND is_active=1').bind(code).first();
+    if (!fund) throw err(404, 'FUND_NOT_FOUND', 'صندوق موردنظر پیدا نشد');
+    const current = await env.DB_V2.prepare('SELECT id,valid_from FROM fund_rates WHERE fund_id=? AND valid_to IS NULL').bind(fund.id).first();
+    if (current && validFrom <= current.valid_from) {
+      throw err(409, 'RATE_DATE_NOT_AFTER_CURRENT', 'تاریخ شروع نرخ جدید باید بعد از تاریخ شروع نرخ فعلی باشد');
+    }
+    const now = new Date().toISOString().replace(/\\.\\d{3}Z$/, 'Z');
+    const statements = [];
+    if (current) statements.push(env.DB_V2.prepare('UPDATE fund_rates SET valid_to=? WHERE id=?').bind(validFrom,current.id));
+    statements.push(env.DB_V2.prepare(`INSERT INTO fund_rates(fund_id,amount_per_unit,valid_from,created_by,created_at)
+      VALUES(?,?,?,?,?)`).bind(fund.id,amount,validFrom,user.id,now));
+    await env.DB_V2.batch(statements);
+    const rates = await env.DB_V2.prepare(`SELECT f.code,f.title,r.amount_per_unit,r.valid_from,r.valid_to
+      FROM funds f JOIN fund_rates r ON r.fund_id=f.id WHERE f.id=? ORDER BY r.valid_from DESC`).bind(fund.id).all();
+    return reply({ ok: true, fundCode: code, rates: rates.results || [] }, 201);
+  }
+
   throw err(404, 'NOT_FOUND', 'مسیر پیدا نشد');
 }
