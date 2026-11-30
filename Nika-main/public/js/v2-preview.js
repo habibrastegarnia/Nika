@@ -544,6 +544,31 @@ async function loadCashLedger(){
   status.textContent=data.transactions.length+' گردش نمایش داده شد (حداکثر ۵۰۰ مورد).';
  }catch(e){status.textContent=e.message;}
 }
+async function loadUnitFinancialAccount(){
+ const status=$('v2AccountStatus'),output=$('v2AccountResults');status.textContent='در حال دریافت سوابق حساب…';output.replaceChildren();
+ const unitCode=$('v2AccountUnit').value,relation=$('v2AccountRelation').value;
+ try{
+  const data=await request('/api/v2/admin/financial-accounts?unitCode='+encodeURIComponent(unitCode)+'&relation='+encodeURIComponent(relation));
+  if(!data.accounts.length){status.textContent='برای این واحد، سابقه‌ای از این نوع عضویت ثبت نشده است.';return;}
+  data.accounts.forEach(account=>{
+   const card=document.createElement('section');card.style.cssText='border:1px solid #e4e7ec;border-radius:10px;padding:12px;margin:10px 0;background:#fff';
+   const heading=document.createElement('strong');heading.textContent=account.fullName+' | '+(account.relation==='owner'?'مالک':'ساکن')+' واحد '+account.unitCode;card.append(heading);
+   const period=document.createElement('p');period.textContent='دوره عضویت: '+account.validFrom+' تا '+(account.validTo||'اکنون')+' | وضعیت حساب: '+account.userStatus;card.append(period);
+   (account.balances||[]).forEach(x=>{const p=document.createElement('p');p.textContent=(x.fundCode==='monthly'?'صندوق شارژ ماهانه':'صندوق شارژ مالکانه')+' | بدهی: '+formatToman(x.billed)+' | پرداخت تأییدشده: '+formatToman(x.paid)+' | تخصیص‌یافته: '+formatToman(x.allocated)+' | مانده بدهی: '+formatToman(x.outstanding)+' | بستانکاری: '+formatToman(x.credit);card.append(p);});
+   const lh=document.createElement('strong');lh.textContent='ریز بدهی‌ها و سهم هزینه‌ها';card.append(lh);
+   if(!(account.liabilities||[]).length){const p=document.createElement('p');p.textContent='بدهی ثبت‌شده‌ای وجود ندارد.';card.append(p);}
+   (account.liabilities||[]).forEach(x=>{const p=document.createElement('p');p.textContent=(x.fund_code==='monthly'?'ماهانه':'مالکانه')+' | '+(x.source_type==='charge'?'شارژ ':'سهم هزینه ')+x.description+' | مبلغ '+formatToman(x.billed_amount)+' | تخصیص '+formatToman(x.allocated_amount);card.append(p);});
+   const ph=document.createElement('strong');ph.textContent='سوابق پرداخت';card.append(ph);
+   if(!(account.payments||[]).length){const p=document.createElement('p');p.textContent='پرداختی ثبت نشده است.';card.append(p);}
+   (account.payments||[]).forEach(pmt=>{const p=document.createElement('p');p.textContent='#'+pmt.id+' | '+pmt.paid_at+' | '+(pmt.fund_code==='monthly'?'ماهانه':'مالکانه')+' | '+formatToman(pmt.amount)+' | '+paymentLabels[pmt.status]+' | تخصیص '+formatToman(pmt.allocated_amount);card.append(p);
+    (account.allocations||[]).filter(a=>a.payment_id===pmt.id).forEach(a=>{const detail=document.createElement('p');detail.style.marginRight='16px';detail.textContent='↳ '+(a.source_type==='charge'?'شارژ ':'هزینه ')+a.description+': '+formatToman(a.amount);card.append(detail);});
+   });
+   output.append(card);
+  });
+  status.textContent=data.accounts.length+' سابقه عضویت و حساب نمایش داده شد؛ سوابق اشخاص قبلی حذف نشده است.';
+ }catch(e){status.textContent=e.message;}
+}
+$('v2AccountLoad').addEventListener('click',loadUnitFinancialAccount);
 $('v2ReportLoad').addEventListener('click',loadFinancialReport);
 $('v2ReportFund').addEventListener('change',loadFinancialReport);
 $('v2CashRefresh').addEventListener('click',loadCashTransactions);
