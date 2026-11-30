@@ -21,7 +21,7 @@ These migrations define a fresh, isolated staging schema. They are not an upgrad
 - Apply only to a newly provisioned, dedicated staging D1 database.
 - Do not apply to `nika-db` or `nika-staging`.
 - Do not bind these migrations to the production Worker.
-- Migration 0011 is a proposed v2 application-support schema. It has not yet been executed or validated against SQLite/D1.
+- Migrations 0001–0011 have passed the repository's in-memory SQLite schema workflow. This does not constitute a migration run against Cloudflare D1.
 - No D1 database, secret, or deployment has been created or changed.
 - Bootstrap grant rows contain only SHA-256 hashes. Raw bootstrap secrets must remain outside D1 and must never be logged.
 
@@ -45,7 +45,7 @@ Implemented endpoints:
 - `POST /api/v2/auth/password` — optional password change; keeps the current session and revokes other sessions.
 - `PATCH /api/v2/auth/profile` — updates the authenticated account's name and contact details.
 
-All mutating requests require an exact same-origin `Origin` header and the `X-Nika-Client: 1` header. The dedicated v2 test workflow runs the auth unit tests plus SQLite-backed integration tests for login, session cookies, logout, profile updates, CSRF/origin rejection and the no-fallback behavior. These tests do not provision or connect a Cloudflare D1 database.
+All mutating requests require an exact same-origin `Origin` header and the `X-Nika-Client: 1` header. The dedicated v2 test workflow runs authentication and HTTP tests plus SQLite-backed integration tests for login, session cookies, logout, profile updates, CSRF/origin rejection and no-fallback behavior. These tests do not provision or connect a Cloudflare D1 database. The latest run reports 46 passing tests.
 
 ## Preview binding warning
 
