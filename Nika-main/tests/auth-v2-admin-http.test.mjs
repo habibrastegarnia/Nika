@@ -298,7 +298,7 @@ test('v2 payments require independent verification and allocate only to payer li
   const verify='/api/v2/admin/payments/'+id+'/verify';
   await assert.rejects(()=>handleAdminV2(request(verify,{method:'POST',cookie:resident,body:{}}),env,url(verify)),{status:403});
   const list=await handleAdminV2(request('/api/v2/admin/payments',{cookie:chair}),env,url('/api/v2/admin/payments'));
-  assert.equal((await list.json()).payments.length,1);
+  const pendingData=await list.json();assert.equal(pendingData.payments.length,1);assert.equal(pendingData.payments[0].unit_code,'101');
   const approved=await handleAdminV2(request(verify,{method:'POST',cookie:chair,body:{}}),env,url(verify));
   const result=await approved.json();assert.equal(result.status,'verified');assert.equal(result.allocatedAmount,1000);assert.equal(result.remainingCredit,500);
   const summary=await handleAdminV2(request('/api/v2/payments/me',{cookie:resident}),env,url('/api/v2/payments/me'));

@@ -174,7 +174,7 @@ export async function handleAdminV2(request, env, url) {
     if(!(user.roles||[]).some(x=>['chair','finance_manager'].includes(x))) throw err(403,'FINANCE_ROLE_REQUIRED','دسترسی مدیر مالی یا رئیس لازم است');
     const state=url.searchParams.get('status')||'recorded';
     if(!['recorded','verified','rejected'].includes(state)) throw err(400,'INVALID_PAYMENT_STATUS','وضعیت پرداخت معتبر نیست');
-    const rows=await env.DB_V2.prepare("SELECT p.id,p.amount,p.method,p.paid_at,p.status,u.full_name AS payer_name,u.username,f.code AS fund_code FROM payments p JOIN users u ON u.id=p.payer_user_id JOIN funds f ON f.id=p.fund_id WHERE p.status=? ORDER BY p.created_at,p.id LIMIT 200").bind(state).all();
+    const rows=await env.DB_V2.prepare("SELECT p.id,p.amount,p.method,p.paid_at,p.status,u.full_name AS payer_name,u.username,unit.code AS unit_code,f.code AS fund_code FROM payments p JOIN users u ON u.id=p.payer_user_id JOIN units unit ON unit.id=p.unit_id JOIN funds f ON f.id=p.fund_id WHERE p.status=? ORDER BY p.created_at,p.id LIMIT 200").bind(state).all();
     return reply({ok:true,payments:rows.results||[]});
   }
   const verify=url.pathname.match(/^\/api\/v2\/admin\/payments\/(\d+)\/verify$/);
