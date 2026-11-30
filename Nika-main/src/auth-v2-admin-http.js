@@ -94,10 +94,9 @@ export async function handleAdminV2(request, env, url) {
   if (!user) throw err(401, 'UNAUTHENTICATED', 'لطفاً وارد شوید');
 
   if (request.method === 'GET' && url.pathname === '/api/v2/admin/users') {
-    const chair = await env.DB_V2.prepare(`SELECT id FROM chair_tenures
-      WHERE user_id=? AND ended_at IS NULL AND started_at<=?`)
-      .bind(user.id, new Date().toISOString().replace(/\\.\\d{3}Z$/, 'Z')).first();
-    if (!chair) throw err(403, 'CHAIR_REQUIRED', 'فقط رئیس فعلی هیئت‌مدیره مجاز است');
+    if (!(user.roles || []).includes('chair')) {
+      throw err(403, 'CHAIR_REQUIRED', 'فقط رئیس فعلی هیئت‌مدیره مجاز است');
+    }
     const now = new Date().toISOString().replace(/\\.\\d{3}Z$/, 'Z');
     const rows = await env.DB_V2.prepare(`SELECT u.id,u.full_name,u.username,u.phone,
       un.code AS unit_code,m.relation
