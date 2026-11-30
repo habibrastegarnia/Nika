@@ -516,6 +516,70 @@ export async function handleAdminV2(request, env, url) {
     return reply({ok:true,disbursementId:id,status:'rejected'});
   }
 
+  if (request.method === 'POST' && url.pathname === '/api/v2/admin/cash-transactions') {
+    if (!(user.roles || []).includes('finance_manager')) throw err(403, 'FINANCE_ROLE_REQUIRED', 'ثبت دریافت و پرداخت متفرقه فقط با مدیر مالی است');
+    const body = await readJson(request, 4096);
+    const fundCode = body.fundCode, direction = body.direction, amount = Number(body.amount);
+    const title = typeof body.title === 'string' ? body.title.trim() : '';
+    const method = body.method;
+    const occurredAt = typeof body.occurredAt === 'string' && body.occurredAt
+      ? body.occurredAt : new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+    if (!['monthly','owner'].includes(fundCode) || !['income','withdrawal'].includes(direction) ||
+        body.amount === '' || body.amount === null || body.amount === undefined ||
+        !Number.isSafeInteger(amount) || amount <= 0 || amount > 100000000000 ||
+        title.length < 3 || title.length > 160 ||
+        !['cash','card','transfer','other'].includes(method) ||
+        !Number.isFinite(Date.parse(occurredAt))) {
+      throw err(400, 'INVALID_CASH_TRANSACTION', 'نوع گردش، شرح، مبلغ، روش یا تاریخ معتبر نیست');
+    }
+    const fund = await env.DB_V2.prepare('SELECT id FROM funds WHERE code=? AND is_active=1').bind(fundCode).first();
+    if (!fund) throw err(404, 'FUND_NOT_FOUND', 'صندوق پیدا نشد');
+    const now = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const inserted = await env.DB_V2.prepare(
+      "INSERT INTO fund_cash_transactions(fund_id,direction,title,amount,method,occurred_at,status,recorded_by,created_at) VALUES(?,?,?,?,?,?,'recorded',?,?)"
+    ).bind(fund.id, direction, title, amount, method, occurredAt, user.id, now).run();
+    return reply({ok:true,transaction:{id:inserted.meta.last_row_id,fundCode,direction,title,amount,method,occurredAt,status:'recorded'}},201);
+  }
+  if (request.method === 'GET' && url.pathname === '/api/v2/admin/cash-transactions') {
+    if (!(user.roles || []).some(x => ['chair','finance_manager'].includes(x))) throw err(403, 'FINANCE_ROLE_REQUIRED', 'دسترسی مالی لازم است');
+    const state = url.searchParams.get('status') || 'recorded';
+    if (!['recorded','verified','rejected'].includes(state)) throw err(400, 'INVALID_CASH_TRANSACTION_STATUS', 'وضعیت گردش نقدی معتبر نیست');
+    const rows = await env.DB_V2.prepare(`
+      SELECT t.id,t.direction,t.title,t.amount,t.method,t.occurred_at,t.status,
+        f.code AS fund_code,creator.full_name AS recorder_name
+      FROM fund_cash_transactions t JOIN funds f ON f.id=t.fund_id
+      JOIN users creator ON creator.id=t.recorded_by
+      WHERE t.status=? ORDER BY t.created_at,t.id LIMIT 200
+    `).bind(state).all();
+    return reply({ok:true,transactions:rows.results||[]});
+  }
+  const verifyCashTransaction = url.pathname.match(/^\/api\/v2\/admin\/cash-transactions\/(\d+)\/verify$/);
+  if (request.method === 'POST' && verifyCashTransaction) {
+    if (!(user.roles || []).includes('chair')) throw err(403, 'CHAIR_REQUIRED', 'تأیید گردش متفرقه صندوق فقط با رئیس هیئت‌مدیره است');
+    const id=Number(verifyCashTransaction[1]);
+    const item=await env.DB_V2.prepare('SELECT id,status,recorded_by FROM fund_cash_transactions WHERE id=?').bind(id).first();
+    if(!item) throw err(404,'CASH_TRANSACTION_NOT_FOUND','گردش نقدی پیدا نشد');
+    if(item.status!=='recorded') throw err(409,'CASH_TRANSACTION_ALREADY_REVIEWED','این گردش قبلاً بررسی شده است');
+    if(item.recorded_by===user.id) throw err(403,'SELF_APPROVAL_FORBIDDEN','ثبت‌کننده نمی‌تواند گردش خودش را تأیید کند');
+    const now=new Date().toISOString().replace(/\.\d{3}Z$/,'Z');
+    await env.DB_V2.prepare("UPDATE fund_cash_transactions SET status='verified',reviewed_by=?,reviewed_at=? WHERE id=? AND status='recorded'").bind(user.id,now,id).run();
+    return reply({ok:true,transactionId:id,status:'verified'});
+  }
+  const rejectCashTransaction = url.pathname.match(/^\/api\/v2\/admin\/cash-transactions\/(\d+)\/reject$/);
+  if (request.method === 'POST' && rejectCashTransaction) {
+    if (!(user.roles || []).includes('chair')) throw err(403, 'CHAIR_REQUIRED', 'رد گردش متفرقه صندوق فقط با رئیس هیئت‌مدیره است');
+    const id=Number(rejectCashTransaction[1]),body=await readJson(request,2048);
+    const reason=typeof body.reason==='string'?body.reason.trim():'';
+    if(reason.length<3||reason.length>500) throw err(400,'REJECTION_REASON_REQUIRED','دلیل رد را وارد کنید');
+    const item=await env.DB_V2.prepare('SELECT id,status,recorded_by FROM fund_cash_transactions WHERE id=?').bind(id).first();
+    if(!item) throw err(404,'CASH_TRANSACTION_NOT_FOUND','گردش نقدی پیدا نشد');
+    if(item.status!=='recorded') throw err(409,'CASH_TRANSACTION_ALREADY_REVIEWED','این گردش قبلاً بررسی شده است');
+    if(item.recorded_by===user.id) throw err(403,'SELF_APPROVAL_FORBIDDEN','ثبت‌کننده نمی‌تواند گردش خودش را بررسی کند');
+    const now=new Date().toISOString().replace(/\.\d{3}Z$/,'Z');
+    await env.DB_V2.prepare("UPDATE fund_cash_transactions SET status='rejected',reviewed_by=?,reviewed_at=?,rejection_reason=? WHERE id=? AND status='recorded'").bind(user.id,now,reason,id).run();
+    return reply({ok:true,transactionId:id,status:'rejected'});
+  }
+
   if (request.method === 'GET' && url.pathname === '/api/v2/admin/reports/financial') {
     if (!(user.roles || []).some(x => ['chair', 'finance_manager'].includes(x))) {
       throw err(403, 'FINANCE_ROLE_REQUIRED', 'دسترسی مالی لازم است');
@@ -601,10 +665,15 @@ export async function handleAdminV2(request, env, url) {
     for(const fund of funds){
       const cash=await env.DB_V2.prepare(`
         SELECT
-          COALESCE((SELECT SUM(amount) FROM payments WHERE fund_id=(SELECT id FROM funds WHERE code=?) AND status='verified' AND date(paid_at) BETWEEN date(?) AND date(?)),0) AS cash_in,
-          COALESCE((SELECT SUM(d.amount) FROM expense_disbursements d JOIN expenses e ON e.id=d.expense_id WHERE e.fund_id=(SELECT id FROM funds WHERE code=?) AND d.status='verified' AND date(d.paid_at) BETWEEN date(?) AND date(?)),0) AS cash_out
-      `).bind(fund.fundCode,from,to,fund.fundCode,from,to).first();
-      fund.cashIn=Number(cash.cash_in||0);fund.cashOut=Number(cash.cash_out||0);
+          COALESCE((SELECT SUM(amount) FROM payments WHERE fund_id=(SELECT id FROM funds WHERE code=?) AND status='verified' AND date(paid_at) BETWEEN date(?) AND date(?)),0) AS payment_in,
+          COALESCE((SELECT SUM(amount) FROM fund_cash_transactions WHERE fund_id=(SELECT id FROM funds WHERE code=?) AND direction='income' AND status='verified' AND date(occurred_at) BETWEEN date(?) AND date(?)),0) AS other_in,
+          COALESCE((SELECT SUM(d.amount) FROM expense_disbursements d JOIN expenses e ON e.id=d.expense_id WHERE e.fund_id=(SELECT id FROM funds WHERE code=?) AND d.status='verified' AND date(d.paid_at) BETWEEN date(?) AND date(?)),0) AS expense_out,
+          COALESCE((SELECT SUM(amount) FROM fund_cash_transactions WHERE fund_id=(SELECT id FROM funds WHERE code=?) AND direction='withdrawal' AND status='verified' AND date(occurred_at) BETWEEN date(?) AND date(?)),0) AS other_out
+      `).bind(fund.fundCode,from,to,fund.fundCode,from,to,fund.fundCode,from,to,fund.fundCode,from,to).first();
+      fund.paymentCashIn=Number(cash.payment_in||0);fund.otherCashIn=Number(cash.other_in||0);
+      fund.expenseCashOut=Number(cash.expense_out||0);fund.otherCashOut=Number(cash.other_out||0);
+      fund.cashIn=fund.paymentCashIn+fund.otherCashIn;
+      fund.cashOut=fund.expenseCashOut+fund.otherCashOut;
       fund.cashMovement=fund.cashIn-fund.cashOut;
       const opening=await env.DB_V2.prepare(`
         SELECT o.amount,o.effective_from FROM fund_cash_openings o
@@ -616,9 +685,11 @@ export async function handleAdminV2(request, env, url) {
       if(opening){
         const cumulative=await env.DB_V2.prepare(`
           SELECT
-            COALESCE((SELECT SUM(amount) FROM payments WHERE fund_id=(SELECT id FROM funds WHERE code=?) AND status='verified' AND date(paid_at)>=date(?) AND date(paid_at)<=date(?)),0) AS cash_in,
-            COALESCE((SELECT SUM(d.amount) FROM expense_disbursements d JOIN expenses e ON e.id=d.expense_id WHERE e.fund_id=(SELECT id FROM funds WHERE code=?) AND d.status='verified' AND date(d.paid_at)>=date(?) AND date(d.paid_at)<=date(?)),0) AS cash_out
-        `).bind(fund.fundCode,opening.effective_from,to,fund.fundCode,opening.effective_from,to).first();
+            COALESCE((SELECT SUM(amount) FROM payments WHERE fund_id=(SELECT id FROM funds WHERE code=?) AND status='verified' AND date(paid_at)>=date(?) AND date(paid_at)<=date(?)),0) +
+            COALESCE((SELECT SUM(amount) FROM fund_cash_transactions WHERE fund_id=(SELECT id FROM funds WHERE code=?) AND direction='income' AND status='verified' AND date(occurred_at)>=date(?) AND date(occurred_at)<=date(?)),0) AS cash_in,
+            COALESCE((SELECT SUM(d.amount) FROM expense_disbursements d JOIN expenses e ON e.id=d.expense_id WHERE e.fund_id=(SELECT id FROM funds WHERE code=?) AND d.status='verified' AND date(d.paid_at)>=date(?) AND date(d.paid_at)<=date(?)),0) +
+            COALESCE((SELECT SUM(amount) FROM fund_cash_transactions WHERE fund_id=(SELECT id FROM funds WHERE code=?) AND direction='withdrawal' AND status='verified' AND date(occurred_at)>=date(?) AND date(occurred_at)<=date(?)),0) AS cash_out
+        `).bind(fund.fundCode,opening.effective_from,to,fund.fundCode,opening.effective_from,to,fund.fundCode,opening.effective_from,to,fund.fundCode,opening.effective_from,to).first();
         fund.cashBalance=fund.cashOpeningBalance+Number(cumulative.cash_in||0)-Number(cumulative.cash_out||0);
       }
     }
