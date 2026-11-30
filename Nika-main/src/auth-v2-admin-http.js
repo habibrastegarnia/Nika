@@ -94,6 +94,28 @@ export async function handleAdminV2(request, env, url) {
   if (!user) throw err(401, 'UNAUTHENTICATED', 'لطفاً وارد شوید');
 
 
+  if (request.method === 'POST' && url.pathname === '/api/v2/admin/fund-opening-balances') {
+    if (!(user.roles || []).includes('chair')) throw err(403, 'CHAIR_REQUIRED', 'ثبت موجودی افتتاحیه فقط با رئیس هیئت‌مدیره است');
+    const body = await readJson(request, 2048);
+    const fundCode = body.fundCode, amount = Number(body.amount);
+    const effectiveFrom = typeof body.effectiveFrom === 'string' ? body.effectiveFrom : '';
+    if (!['monthly','owner'].includes(fundCode) || !Number.isSafeInteger(amount) || amount < 0 ||
+        amount > 100000000000 || !/^\\d{4}-\\d{2}-\\d{2}$/.test(effectiveFrom) ||
+        !Number.isFinite(Date.parse(effectiveFrom + 'T00:00:00Z')) ||
+        new Date(effectiveFrom + 'T00:00:00Z').toISOString().slice(0,10) !== effectiveFrom) {
+      throw err(400, 'INVALID_FUND_OPENING', 'صندوق، مبلغ یا تاریخ موجودی افتتاحیه معتبر نیست');
+    }
+    const fund = await env.DB_V2.prepare('SELECT id FROM funds WHERE code=? AND is_active=1').bind(fundCode).first();
+    if (!fund) throw err(404, 'FUND_NOT_FOUND', 'صندوق پیدا نشد');
+    const existing = await env.DB_V2.prepare('SELECT id FROM fund_cash_openings WHERE fund_id=?').bind(fund.id).first();
+    if (existing) throw err(409, 'FUND_OPENING_ALREADY_SET', 'موجودی افتتاحیه این صندوق قبلاً ثبت شده است');
+    const now = new Date().toISOString().replace(/\\.\\d{3}Z$/, 'Z');
+    const inserted = await env.DB_V2.prepare(
+      'INSERT INTO fund_cash_openings(fund_id,amount,effective_from,created_by,created_at) VALUES(?,?,?,?,?)'
+    ).bind(fund.id, amount, effectiveFrom, user.id, now).run();
+    return reply({ok:true,opening:{id:inserted.meta.last_row_id,fundCode,amount,effectiveFrom}},201);
+  }
+
   if (request.method==='POST' && url.pathname==='/api/v2/payments') {
     const body=await readJson(request,4096), fundCode=body.fundCode, amount=Number(body.amount), method=body.method;
     const paidAt=typeof body.paidAt==='string'&&body.paidAt?body.paidAt:new Date().toISOString().replace(/\.\d{3}Z$/,'Z');
@@ -583,6 +605,21 @@ export async function handleAdminV2(request, env, url) {
       `).bind(fund.fundCode,from,to,fund.fundCode,from,to).first();
       fund.cashIn=Number(cash.cash_in||0);fund.cashOut=Number(cash.cash_out||0);
       fund.cashMovement=fund.cashIn-fund.cashOut;
+      const opening=await env.DB_V2.prepare(`
+        SELECT o.amount,o.effective_from FROM fund_cash_openings o
+        JOIN funds f ON f.id=o.fund_id WHERE f.code=? AND date(o.effective_from)<=date(?)
+      `).bind(fund.fundCode,to).first();
+      fund.cashOpeningBalance=opening?Number(opening.amount):null;
+      fund.cashOpeningDate=opening?opening.effective_from:null;
+      fund.cashBalance=null;
+      if(opening){
+        const cumulative=await env.DB_V2.prepare(`
+          SELECT
+            COALESCE((SELECT SUM(amount) FROM payments WHERE fund_id=(SELECT id FROM funds WHERE code=?) AND status='verified' AND date(paid_at)>=date(?) AND date(paid_at)<=date(?)),0) AS cash_in,
+            COALESCE((SELECT SUM(d.amount) FROM expense_disbursements d JOIN expenses e ON e.id=d.expense_id WHERE e.fund_id=(SELECT id FROM funds WHERE code=?) AND d.status='verified' AND date(d.paid_at)>=date(?) AND date(d.paid_at)<=date(?)),0) AS cash_out
+        `).bind(fund.fundCode,opening.effective_from,to,fund.fundCode,opening.effective_from,to).first();
+        fund.cashBalance=fund.cashOpeningBalance+Number(cumulative.cash_in||0)-Number(cumulative.cash_out||0);
+      }
     }
     return reply({ok:true,from,to,fundCode,funds,accounts});
   }
