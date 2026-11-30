@@ -610,6 +610,22 @@ test('v2 resident requests, private messages, moderated noticeboard, rules and r
   assert.ok(residentMessages.some(x=>x.body==='پیام مدیریت به ساکن'));
   const readMessage=await DB_V2.prepare("SELECT read_at FROM messages WHERE sender_id=? AND recipient_id=? AND body='پیام مدیریت به ساکن'").bind(chairId,residentId).first();
   assert.ok(readMessage.read_at);
+
+  // Replacing a resident must preserve their private messages on the former
+  // account and must not allow management to start new conversations with it.
+  const replacePath='/api/v2/admin/members/replace';
+  await handleAdminV2(request(replacePath,{method:'POST',cookie:chair,body:{
+    unitCode:'101',relation:'resident',fullName:'ساکن جایگزین',mobile:'09120000008',
+    effectiveAt:new Date((Math.floor(Date.now()/1000))*1000).toISOString().slice(0,19)+'Z'
+  }}),env,url(replacePath));
+  const preserved=await DB_V2.prepare("SELECT id FROM messages WHERE sender_id=? AND recipient_id=? AND body='پیام مدیریت به ساکن'").bind(chairId,residentId).first();
+  assert.ok(preserved,'former resident message must remain attached to the former account');
+  const incomingUser=(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000008'").first()).id;
+  const newInbox=await handleAdminV2(request('/api/v2/messages?box=inbox',{cookie:await sign('09120000008')}),env,new URL('https://preview.example/api/v2/messages?box=inbox'));
+  assert.equal((await newInbox.json()).messages.length,0);
+  await assert.rejects(()=>handleAdminV2(request('/api/v2/messages',{method:'POST',cookie:chair,
+    body:{recipientId:residentId,body:'پیام به عضو سابق'}}),env,url('/api/v2/messages')),
+    {status:400,code:'INVALID_MESSAGE_RECIPIENT'});
   await handleAdminV2(request('/api/v2/admin/messages/'+messageId+'/board-approve',{method:'POST',cookie:chair,body:{}}),env,url('/api/v2/admin/messages/'+messageId+'/board-approve'));
   const notices=await handleAdminV2(request('/api/v2/notices',{cookie:resident}),env,url('/api/v2/notices'));
   assert.ok((await notices.json()).notices.some(x=>x.source==='message'));

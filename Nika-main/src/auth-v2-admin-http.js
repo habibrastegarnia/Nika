@@ -1003,12 +1003,19 @@ export async function handleAdminV2(request, env, url) {
   if(url.pathname==='/api/v2/messages'&&request.method==='POST'){
     const body=await readJson(request,4096),recipientId=Number(body.recipientId),message=typeof body.body==='string'?body.body.trim():'';
     if(!Number.isSafeInteger(recipientId)||recipientId<=0||message.length<1||message.length>3000)throw err(400,'INVALID_MESSAGE','گیرنده یا متن پیام معتبر نیست');
+    const now=stamp();
     const recipient=manager
-      ? await env.DB_V2.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(recipientId).first()
-      : await env.DB_V2.prepare("SELECT u.id FROM users u WHERE u.id=? AND u.status='active' AND (EXISTS(SELECT 1 FROM chair_tenures c WHERE c.user_id=u.id AND c.ended_at IS NULL) OR EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id AND ur.revoked_at IS NULL AND r.code IN ('board_member','exec_manager','finance_manager')))").bind(recipientId).first();
+      ? await env.DB_V2.prepare(`SELECT u.id FROM users u WHERE u.id=? AND u.status='active'
+          AND EXISTS(SELECT 1 FROM unit_memberships m WHERE m.user_id=u.id
+            AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>?))`).bind(recipientId,now,now).first()
+      : await env.DB_V2.prepare(`SELECT u.id FROM users u WHERE u.id=? AND u.status='active' AND (
+          EXISTS(SELECT 1 FROM chair_tenures c WHERE c.user_id=u.id AND c.ended_at IS NULL AND c.started_at<=?)
+          OR EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id
+            WHERE ur.user_id=u.id AND ur.granted_at<=? AND (ur.revoked_at IS NULL OR ur.revoked_at>?)
+              AND r.code IN ('board_member','exec_manager','finance_manager')))`).bind(recipientId,now,now,now).first();
     if(!recipient)throw err(400,'INVALID_MESSAGE_RECIPIENT',manager?'گیرنده پیام معتبر نیست':'پیام فقط به یکی از مدیران فعال ساختمان ارسال می‌شود');
     if(recipientId===user.id)throw err(400,'INVALID_MESSAGE_RECIPIENT','ارسال پیام به خودتان مجاز نیست');
-    const now=stamp(),insert=await env.DB_V2.prepare('INSERT INTO messages(sender_id,recipient_id,body,board_requested,created_at) VALUES(?,?,?,?,?)').bind(user.id,recipientId,message,body.boardRequested?1:0,now).run();
+    const insert=await env.DB_V2.prepare('INSERT INTO messages(sender_id,recipient_id,body,board_requested,created_at) VALUES(?,?,?,?,?)').bind(user.id,recipientId,message,body.boardRequested?1:0,now).run();
     return reply({ok:true,message:{id:insert.meta.last_row_id,recipientId,boardRequested:!!body.boardRequested,createdAt:now}},201);
   }
   if(url.pathname==='/api/v2/messages'&&request.method==='GET'){
