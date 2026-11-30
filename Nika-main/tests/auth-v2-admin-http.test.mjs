@@ -320,8 +320,8 @@ test('v2 financial report aggregates verified payments and person liabilities wi
   const pay=await handleAdminV2(request('/api/v2/payments',{method:'POST',cookie:resident,body:{
    fundCode:'monthly',amount:400,method:'transfer',paidAt:'2026-12-10T12:00:00Z'
   }}),env,url('/api/v2/payments'));
-  const id=(await pay.json()).payment.id;
-  const paymentUnit=(await DB_V2.prepare('SELECT unit_id FROM payments WHERE id=?').bind((await pay.json()).payment.id).first()).unit_id;
+  const payment=(await pay.json()).payment,id=payment.id;
+  const paymentUnit=(await DB_V2.prepare('SELECT unit_id FROM payments WHERE id=?').bind(id).first()).unit_id;
   assert.equal((await DB_V2.prepare('SELECT code FROM units WHERE id=?').bind(paymentUnit).first()).code,'101');
   await handleAdminV2(request('/api/v2/admin/payments/'+id+'/verify',{method:'POST',cookie:chair,body:{}}),env,url('/api/v2/admin/payments/'+id+'/verify'));
   const residentId=(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000002'").bind().first()).id;
