@@ -180,3 +180,53 @@ test('loginV2 rejects malformed usernames and never queries the database', async
   assert.equal(await loginV2(db, 'unit-101', '09123456789', { nowSeconds: NOW }), null);
   assert.equal(queries, 0);
 });
+
+test('provisionUnitMemberV2 creates an owner with unit username, mobile password and linked role/membership', async () => {
+  const { provisionUnitMemberV2 } = await import('../src/auth-v2.js');
+  const batches = [];
+  const db = {
+    prepare(sql) { return { sql, bind(...args) { return { sql, args, async first() {
+      if (sql.includes('FROM units')) return { id: 4 };
+      if (sql.includes('FROM roles')) return { id: 5 };
+      if (sql.includes('FROM unit_memberships')) return null;
+      return null;
+    } }; } }; },
+    async batch(statements) { batches.push(statements); return [{ success: true }, { success: true }, { success: true }]; }
+  };
+  const result = await provisionUnitMemberV2(db, {
+    unitCode: '101', relation: 'owner', fullName: 'مالک آزمایشی', mobile: '09123456789',
+    createdBy: 9, validFrom: '2026-11-30T00:00:00Z'
+  });
+  assert.equal(result.username, '101');
+  assert.equal(result.relation, 'owner');
+  assert.equal(result.must_change_password, false);
+  assert.match(result.public_id, /^[0-9a-f]{32}$/);
+  assert.equal(batches.length, 1);
+  assert.equal(batches[0].length, 3);
+  assert.match(batches[0][0].sql, /must_change_password,status/);
+  assert.match(batches[0][1].sql, /INSERT INTO user_roles/);
+  assert.match(batches[0][2].sql, /INSERT INTO unit_memberships/);
+});
+
+test('provisionUnitMemberV2 refuses a second current member for the same relation', async () => {
+  const { provisionUnitMemberV2 } = await import('../src/auth-v2.js');
+  const db = { prepare(sql) { return { bind() { return { async first() {
+    if (sql.includes('FROM units')) return { id: 4 };
+    if (sql.includes('FROM roles')) return { id: 5 };
+    if (sql.includes('FROM unit_memberships')) return { id: 88 };
+    return null;
+  } }; } }, async batch() { throw new Error('must not batch'); } };
+  await assert.rejects(() => provisionUnitMemberV2(db, {
+    unitCode: '101', relation: 'resident', fullName: 'ساکن آزمایشی', mobile: '09123456789'
+  }), { message: 'CURRENT_UNIT_MEMBER_EXISTS' });
+});
+
+test('provisionUnitMemberV2 rejects invalid mobile before database access', async () => {
+  const { provisionUnitMemberV2 } = await import('../src/auth-v2.js');
+  let queries = 0;
+  const db = { prepare() { queries++; throw new Error('unexpected query'); } };
+  await assert.rejects(() => provisionUnitMemberV2(db, {
+    unitCode: '101', relation: 'owner', fullName: 'کاربر', mobile: 'bad'
+  }), { name: 'TypeError', message: 'INVALID_UNIT_MEMBER' });
+  assert.equal(queries, 0);
+});
