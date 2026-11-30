@@ -482,8 +482,8 @@ $('v2ReportLoad').addEventListener('click',loadFinancialReport);
 $('v2ReportFund').addEventListener('change',loadFinancialReport);
 $('v2OpeningSubmit').addEventListener('click',async()=>{
  const status=$('v2OpeningStatus');
- const fundCode=$('v2OpeningFund').value,amount=Number($('v2OpeningAmount').value),effectiveFrom=$('v2OpeningDate').value;
- if(!Number.isSafeInteger(amount)||amount<0||!effectiveFrom){status.textContent='مبلغ و تاریخ معتبر را وارد کنید.';return;}
+ const fundCode=$('v2OpeningFund').value,rawAmount=$('v2OpeningAmount').value.trim(),amount=Number(rawAmount),effectiveFrom=$('v2OpeningDate').value;
+ if(rawAmount===''||!Number.isSafeInteger(amount)||amount<0||!effectiveFrom){status.textContent='مبلغ و تاریخ معتبر را وارد کنید.';return;}
  if(!confirm('موجودی افتتاحیه '+(fundCode==='monthly'?'صندوق شارژ ماهانه':'صندوق شارژ مالکانه')+' به مبلغ '+formatToman(amount)+' در تاریخ '+effectiveFrom+' ثبت شود؟ ثبت قابل ویرایش یا حذف نیست.'))return;
  status.textContent='در حال ثبت…';
  try{
