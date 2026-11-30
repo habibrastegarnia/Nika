@@ -128,7 +128,8 @@ test('اسلاید وضعیت مالی فشرده است و سه وضعیت پر
   assert.doesNotMatch(slide, /شارژ قابل وصول|chargeTotal/, 'مبلغ قابل وصول از سربرگ حذف شده باشد');
   for (const id of ['paidPct', 'pendingPct', 'unpaidPct']) assert.ok(slide.includes('id="' + id + '"'));
   assert.match(css, /#carousel \.slide\.financial \.legend\{[\s\S]*?grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
-  assert.match(pages, /count\.textContent = c \? fa\(Number\.isFinite\(Number\(c\.unpaidUnits\)\) \? Number\(c\.unpaidUnits\) : units\.length\) : '—'/);
+  assert.match(pages, /const unpaidCount = c \? \(Number\.isFinite\(Number\(c\.unpaidUnits\)\) \? Number\(c\.unpaidUnits\) : units\.length\) : null/);
+  assert.match(pages, /count\.textContent = unpaidCount === null \? '—' : `\$\{fa\(unpaidCount\)\} واحد`/);
   assert.match(pages, /button\.onclick = \(\) =>/);
   assert.match(pages, /Array\.isArray\(c\?\.unpaidUnitNumbers\) \? c\.unpaidUnitNumbers : \[\]/);
   assert.match(pages, /openModal\(.*واحدهای بدون پرداخت/);
