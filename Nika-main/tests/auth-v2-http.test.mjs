@@ -78,3 +78,24 @@ test('v2 mutating auth route rejects missing client marker and foreign origin', 
     }), { DB_V2 }, new URL('https://preview.example/api/v2/auth/login')), { code: 'BAD_ORIGIN' });
   } finally { DB_V2.raw.close(); }
 });
+
+test('v2 HTTP profile endpoint updates only the authenticated account', async () => {
+  const DB_V2 = await database();
+  try {
+    const env = { DB_V2 };
+    const login = await handleAuthV2(request('/api/v2/auth/login', {
+      method: 'POST', body: { username: '101', password: '09120000001' }
+    }), env, new URL('https://preview.example/api/v2/auth/login'));
+    const token = login.headers.get('Set-Cookie').match(/nika_v2_session=([^;]+)/)[1];
+    const profile = await handleAuthV2(request('/api/v2/auth/profile', {
+      method: 'PATCH', cookie: `nika_v2_session=${token}`,
+      body: { fullName: 'نام ویرایش‌شده', phone: '۰۹۱۲۰۰۰۰۰۰۲', email: 'test@example.com' }
+    }), env, new URL('https://preview.example/api/v2/auth/profile'));
+    assert.equal(profile.status, 200);
+    const row = await DB_V2.prepare('SELECT full_name,phone,email FROM users WHERE username=?').bind('101').first();
+    assert.equal(row.full_name, 'نام ویرایش‌شده');
+    assert.equal(row.phone, '09120000002');
+    assert.equal(row.email, 'test@example.com');
+  } finally { DB_V2.raw.close(); }
+});
+
