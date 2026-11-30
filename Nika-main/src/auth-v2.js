@@ -225,3 +225,65 @@ export async function provisionUnitMemberV2(db, {
   return { public_id: publicId, username: unitCode, relation, unit_code: unitCode,
     must_change_password: false };
 }
+
+
+const MANAGEMENT_ROLE_CODES = new Set(['board_member', 'exec_manager', 'finance_manager', 'janitor']);
+
+// The caller ID must come from authenticateV2's verified session result.
+// Authority is rechecked against the current chair tenure on every write.
+async function assertCurrentChairV2(db, actorUserId, now) {
+  if (!Number.isSafeInteger(actorUserId) || actorUserId < 1) throw new Error('CHAIR_AUTH_REQUIRED');
+  const chair = await db.prepare(`SELECT id FROM chair_tenures
+    WHERE user_id=? AND ended_at IS NULL AND started_at<=?`)
+    .bind(actorUserId, now).first();
+  if (!chair) throw new Error('CHAIR_AUTH_REQUIRED');
+}
+
+async function changeManagementRoleV2(db, {
+  actorUserId, targetUserId, roleCode, nowSeconds = Math.floor(Date.now() / 1000), revoke = false
+}) {
+  if (!Number.isSafeInteger(targetUserId) || targetUserId < 1 ||
+      !MANAGEMENT_ROLE_CODES.has(roleCode) || !Number.isSafeInteger(nowSeconds)) {
+    throw new TypeError('INVALID_MANAGEMENT_ROLE_CHANGE');
+  }
+  const now = ISO(nowSeconds);
+  await assertCurrentChairV2(db, actorUserId, now);
+
+  const target = await db.prepare("SELECT id FROM users WHERE id=? AND status='active'")
+    .bind(targetUserId).first();
+  if (!target) throw new Error('TARGET_USER_NOT_ACTIVE');
+
+  const membership = await db.prepare(`SELECT id FROM unit_memberships
+    WHERE user_id=? AND valid_from<=? AND (valid_to IS NULL OR valid_to>?) LIMIT 1`)
+    .bind(targetUserId, now, now).first();
+  if (!membership) throw new Error('TARGET_HAS_NO_CURRENT_UNIT');
+
+  const role = await db.prepare('SELECT id FROM roles WHERE code=? AND is_assignable=1')
+    .bind(roleCode).first();
+  if (!role) throw new Error('MANAGEMENT_ROLE_NOT_ASSIGNABLE');
+
+  if (revoke) {
+    const result = await db.prepare(`UPDATE user_roles SET revoked_at=?,revoked_by=?
+      WHERE user_id=? AND role_id=? AND revoked_at IS NULL`)
+      .bind(now, actorUserId, targetUserId, role.id).run();
+    if (!result?.meta?.changes) throw new Error('ACTIVE_ROLE_NOT_FOUND');
+    return { target_user_id: targetUserId, role_code: roleCode, revoked: true };
+  }
+
+  const existing = await db.prepare(`SELECT id FROM user_roles
+    WHERE user_id=? AND role_id=? AND revoked_at IS NULL`)
+    .bind(targetUserId, role.id).first();
+  if (existing) throw new Error('ROLE_ALREADY_ASSIGNED');
+
+  await db.prepare(`INSERT INTO user_roles(user_id,role_id,granted_by,granted_at)
+    VALUES(?,?,?,?)`).bind(targetUserId, role.id, actorUserId, now).run();
+  return { target_user_id: targetUserId, role_code: roleCode, assigned: true };
+}
+
+export async function assignManagementRoleV2(db, input) {
+  return changeManagementRoleV2(db, input);
+}
+
+export async function revokeManagementRoleV2(db, input) {
+  return changeManagementRoleV2(db, { ...input, revoke: true });
+}
