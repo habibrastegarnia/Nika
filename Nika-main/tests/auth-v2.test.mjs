@@ -115,3 +115,61 @@ test('initial v2 password is the registered mobile number and is hashed at the s
   await assert.rejects(() => deriveInitialMobilePasswordHashV2('not-a-mobile', salt),
     { name: 'TypeError', message: 'INVALID_INITIAL_MOBILE_PASSWORD' });
 });
+
+test('loginV2 authenticates unit number + registered mobile and stores only a token hash', async () => {
+  const salt = '0123456789abcdef0123456789abcdef';
+  const mobile = '09123456789';
+  const password_hash = await derivePasswordHashV2(mobile, salt, 100000);
+  const calls = [];
+  const db = { prepare(sql) { return { bind(...args) { return {
+    async first() {
+      calls.push({ sql, args, kind: 'first' });
+      if (sql.includes('SELECT id FROM users WHERE username=')) return { id: 7 };
+      if (sql.includes('password_hash,password_salt,password_iterations')) {
+        return { password_hash, password_salt: salt, password_iterations: 100000 };
+      }
+      if (sql.includes('SELECT id,public_id,username')) return { ...activeUser, phone: mobile };
+      if (sql.includes('FROM chair_tenures')) return null;
+      return null;
+    },
+    async all() { calls.push({ sql, args, kind: 'all' }); return { results: [] }; },
+    async run() { calls.push({ sql, args, kind: 'run' }); return { success: true }; }
+  }; } }; } };
+  const result = await (await import('../src/auth-v2.js')).loginV2(db, '101', mobile, { nowSeconds: NOW });
+  assert.ok(result);
+  assert.equal(result.user.username, '101');
+  assert.equal(result.user.must_change_password, false);
+  assert.equal(typeof result.token, 'string');
+  assert.ok(result.token.length >= 40);
+  const insert = calls.find(x => x.kind === 'run');
+  assert.match(insert.sql, /INSERT INTO sessions/);
+  assert.match(insert.args[1], /^[0-9a-f]{64}$/);
+  assert.notEqual(insert.args[1], result.token);
+  assert.equal(insert.args[0], 7);
+});
+
+test('loginV2 rejects a wrong password and does not create a session', async () => {
+  const salt = '0123456789abcdef0123456789abcdef';
+  const password_hash = await derivePasswordHashV2('09123456789', salt, 100000);
+  const calls = [];
+  const db = { prepare(sql) { return { bind(...args) { return {
+    async first() {
+      if (sql.includes('SELECT id FROM users WHERE username=')) return { id: 7 };
+      if (sql.includes('password_hash,password_salt,password_iterations')) return { password_hash, password_salt: salt, password_iterations: 100000 };
+      return null;
+    },
+    async all() { return { results: [] }; },
+    async run() { calls.push(sql); return { success: true }; }
+  }; } }; } };
+  const { loginV2 } = await import('../src/auth-v2.js');
+  assert.equal(await loginV2(db, '101', 'wrong-mobile', { nowSeconds: NOW }), null);
+  assert.equal(calls.length, 0);
+});
+
+test('loginV2 rejects malformed usernames and never queries the database', async () => {
+  let queries = 0;
+  const db = { prepare() { queries++; throw new Error('unexpected database access'); } };
+  const { loginV2 } = await import('../src/auth-v2.js');
+  assert.equal(await loginV2(db, 'unit-101', '09123456789', { nowSeconds: NOW }), null);
+  assert.equal(queries, 0);
+});
