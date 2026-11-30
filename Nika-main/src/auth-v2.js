@@ -531,8 +531,9 @@ export async function provisionBuildingMembersV2(db, {
     seen.add(key);
   }
 
-  const unitRows = await db.prepare("SELECT id,code FROM units WHERE status='active' AND code IN (" +
-    Array.from({ length: new Set(members.map(x => x.unitCode)).size }, () => '?').join(',') + ")").bind(...[...new Set(members.map(x => x.unitCode))]).all();
+  const uniqueUnitCodes = [...new Set(members.map(x => x.unitCode))];
+  const unitRows = await db.prepare(`SELECT id,code FROM units WHERE status='active' AND code IN (${uniqueUnitCodes.map(() => '?').join(',')})`)
+    .bind(...uniqueUnitCodes).all();
   const unitIds = new Map((unitRows.results || []).map(x => [x.code, x.id]));
   if ([...new Set(members.map(x => x.unitCode))].some(code => !unitIds.has(code))) {
     throw new Error('UNIT_NOT_FOUND');
