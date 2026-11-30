@@ -441,11 +441,11 @@ test('v2 cash ledger unifies verified and rejected cash records with filters and
   await handleAdminV2(request('/api/v2/admin/disbursements/'+disId+'/verify',{method:'POST',cookie:chair,body:{}}),env,url('/api/v2/admin/disbursements/'+disId+'/verify'));
   const ledgerPath='/api/v2/admin/cash-ledger?from=2026-02-01&to=2026-02-28&fundCode=monthly&status=verified';
   const ledger=await handleAdminV2(request(ledgerPath,{cookie:chair}),env,new URL('https://preview.example'+ledgerPath));
-  const rows=(await ledger.json()).transactions;
+  const ledgerData=await ledger.json();
+   const rows=ledgerData.transactions;
   assert.equal(rows.length,2);
   assert.deepEqual(rows.map(x=>x.source_type).sort(),['expense_disbursement','miscellaneous']);
   assert.ok(rows.every(x=>x.status==='verified'&&x.fund_code==='monthly'));
-   const ledgerData=await ledger.clone().json();
    const cash=ledgerData.cashSummary[0];
    assert.equal(cash.missingOpening,true);assert.equal(cash.openingBalance,null);assert.equal(cash.closingBalance,null);
    assert.equal(cash.otherIn,2500);assert.equal(cash.expenseOut,700);assert.equal(cash.periodMovement,1800);
