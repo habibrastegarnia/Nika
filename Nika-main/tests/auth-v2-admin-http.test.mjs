@@ -259,3 +259,28 @@ test('v2 payments require independent verification and allocate only to payer li
   assert.ok(data.balances.some(x=>x.fund_code==='monthly'&&x.billed===1000&&x.allocated===1000));
  }finally{DB_V2.raw.close();}
 });
+
+test('v2 expenses split equally, require independent chair approval, and create person liabilities',async()=>{
+ const DB_V2=createDB({migrationsDir:'migrations-v2'}),env={DB_V2,V2_BOOTSTRAP_TOKEN:secret};
+ try{
+  const boot='/api/v2/admin/bootstrap';
+  await handleAdminV2(request(boot,{method:'POST',bootstrap:true,body:{unitCode:'101',relation:'owner',fullName:'رئیس',mobile:'09120000001'}}),env,url(boot));
+  const lp='/api/v2/auth/login',sign=async(password)=>{const r=await handleAuthV2(request(lp,{method:'POST',body:{username:'101',password}}),env,url(lp));return 'nika_v2_session='+r.headers.get('Set-Cookie').match(/nika_v2_session=([^;]+)/)[1];};
+  const chair=await sign('09120000001');
+  await handleAdminV2(request('/api/v2/admin/users/bulk',{method:'POST',cookie:chair,body:{members:[{unitCode:'101',relation:'resident',fullName:'ساکن',mobile:'09120000002'}]}}),env,url('/api/v2/admin/users/bulk'));
+  const other=await handleAdminV2(request('/api/v2/admin/users/bulk',{method:'POST',cookie:chair,body:{members:[{unitCode:'102',relation:'owner',fullName:'مالک دوم',mobile:'09120000003'},{unitCode:'102',relation:'resident',fullName:'ساکن دوم',mobile:'09120000004'}]}}),env,url('/api/v2/admin/users/bulk'));
+  const managerId=(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000003'").bind().first()).id;
+  await DB_V2.prepare("INSERT INTO user_roles(user_id,role_id,assigned_by,assigned_at) VALUES(?,(SELECT id FROM roles WHERE code='finance_manager'),?,?)").bind(managerId,(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000001'").bind().first()).id,new Date().toISOString()).run();
+  const manager=await sign('09120000003');
+  const create='/api/v2/admin/expenses';
+  const created=await handleAdminV2(request(create,{method:'POST',cookie:manager,body:{fundCode:'monthly',title:'تعمیر پمپ',amount:1001,splitMethod:'equal'}}),env,url(create));
+  assert.equal(created.status,201);const id=(await created.json()).expense.id;
+  const approve='/api/v2/admin/expenses/'+id+'/approve';
+  await assert.rejects(()=>handleAdminV2(request(approve,{method:'POST',cookie:manager,body:{}}),env,url(approve)),{status:403});
+  const approved=await handleAdminV2(request(approve,{method:'POST',cookie:chair,body:{}}),env,url(approve));
+  assert.equal((await approved.json()).status,'approved');
+  const rows=await DB_V2.prepare("SELECT l.amount,u.code FROM expense_liabilities l JOIN expense_shares s ON s.id=l.expense_share_id JOIN units u ON u.id=s.unit_id WHERE l.expense_id=? ORDER BY u.code").bind(id).all();
+  assert.equal(rows.results.reduce((s,x)=>s+x.amount,0),1001);assert.equal(rows.results.length,2);
+  const led=await DB_V2.prepare("SELECT COUNT(*) AS n FROM ledger_entries WHERE ref_type='expense_share' AND memo='سهم هزینه: تعمیر پمپ'").bind().first();assert.equal(led.n,2);
+ }finally{DB_V2.raw.close();}
+});
