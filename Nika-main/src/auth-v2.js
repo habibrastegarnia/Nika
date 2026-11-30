@@ -336,3 +336,85 @@ export async function transferChairV2(db, {
     completed: true
   };
 }
+
+
+// Replace the current owner/resident while preserving the former member's
+// user row and all financial/history references. Former memberships are closed,
+// never deleted. The active chair must be transferred before replacing their
+// membership.
+export async function replaceUnitMemberV2(db, {
+  actorUserId, unitCode, relation, fullName, mobile,
+  effectiveAt = ISO(Math.floor(Date.now() / 1000)),
+  nowSeconds = Math.floor(Date.now() / 1000)
+}) {
+  if (!Number.isSafeInteger(actorUserId) || actorUserId < 1 ||
+      typeof unitCode !== 'string' || !/^\d{3}$/.test(unitCode) ||
+      !['owner', 'resident'].includes(relation) ||
+      typeof fullName !== 'string' || fullName.trim().length < 2 || fullName.trim().length > 120 ||
+      typeof mobile !== 'string' || !/^\d{8,15}$/.test(mobile) ||
+      typeof effectiveAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(effectiveAt) ||
+      !Number.isSafeInteger(nowSeconds)) {
+    throw new TypeError('INVALID_UNIT_MEMBER_REPLACEMENT');
+  }
+  const now = ISO(nowSeconds);
+  await assertCurrentChairV2(db, actorUserId, now);
+
+  const unit = await db.prepare("SELECT id FROM units WHERE code=? AND status='active'")
+    .bind(unitCode).first();
+  if (!unit) throw new Error('UNIT_NOT_FOUND');
+
+  const current = await db.prepare(`SELECT m.id,m.user_id FROM unit_memberships m
+    WHERE m.unit_id=? AND m.relation=? AND m.valid_from<=?
+      AND (m.valid_to IS NULL OR m.valid_to>?) LIMIT 1`)
+    .bind(unit.id, relation, effectiveAt, effectiveAt).first();
+  if (!current) throw new Error('CURRENT_UNIT_MEMBER_NOT_FOUND');
+  if (current.user_id === actorUserId) throw new Error('CHAIR_SUCCESSION_REQUIRED');
+
+  const activeChair = await db.prepare(`SELECT id FROM chair_tenures
+    WHERE user_id=? AND ended_at IS NULL AND started_at<=?`)
+    .bind(current.user_id, effectiveAt).first();
+  if (activeChair) throw new Error('CHAIR_SUCCESSION_REQUIRED');
+
+  const role = await db.prepare("SELECT id FROM roles WHERE code=? AND is_assignable=1")
+    .bind(relation).first();
+  if (!role) throw new Error('UNIT_ROLE_NOT_AVAILABLE');
+
+  const salt = randomHexV2(32);
+  const passwordHash = await deriveInitialMobilePasswordHashV2(mobile, salt);
+  const publicId = randomHexV2(16);
+  const statements = [
+    db.prepare(`UPDATE unit_memberships SET valid_to=?
+      WHERE id=? AND valid_to IS NULL`).bind(effectiveAt, current.id),
+    db.prepare(`UPDATE user_roles SET revoked_at=?,revoked_by=?
+      WHERE user_id=? AND role_id=? AND revoked_at IS NULL`)
+      .bind(effectiveAt, actorUserId, current.user_id, role.id),
+    db.prepare(`UPDATE user_roles SET revoked_at=?,revoked_by=?
+      WHERE user_id=? AND revoked_at IS NULL
+        AND role_id IN (SELECT id FROM roles WHERE code IN
+          ('board_member','exec_manager','finance_manager','janitor'))
+        AND NOT EXISTS (SELECT 1 FROM unit_memberships m
+          WHERE m.user_id=? AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>?))`)
+      .bind(effectiveAt, actorUserId, current.user_id, current.user_id, effectiveAt, effectiveAt),
+    db.prepare(`INSERT INTO users
+      (public_id,username,full_name,phone,password_hash,password_salt,password_iterations,
+       must_change_password,status,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,100000,0,'active',?,?)`)
+      .bind(publicId, unitCode, fullName.trim(), mobile, passwordHash, salt, now, now),
+    db.prepare(`INSERT INTO user_roles(user_id,role_id,granted_by,granted_at)
+      SELECT id,?,?,? FROM users WHERE public_id=?`)
+      .bind(role.id, actorUserId, now, publicId),
+    db.prepare(`INSERT INTO unit_memberships(unit_id,user_id,relation,valid_from,created_by,created_at)
+      SELECT ?,id,?,?,?,? FROM users WHERE public_id=?`)
+      .bind(unit.id, relation, effectiveAt, actorUserId, now, publicId)
+  ];
+  const results = await db.batch(statements);
+  if (!results?.[0]?.meta?.changes || !results?.[3]?.meta?.changes ||
+      !results?.[4]?.meta?.changes || !results?.[5]?.meta?.changes) {
+    throw new Error('UNIT_MEMBER_REPLACEMENT_NOT_COMPLETED');
+  }
+  return {
+    unit_code: unitCode, relation, former_user_id: current.user_id,
+    new_public_id: publicId, effective_at: effectiveAt,
+    former_account_preserved: true
+  };
+}
