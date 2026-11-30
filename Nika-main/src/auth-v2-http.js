@@ -84,7 +84,7 @@ export async function handleAuthV2(request, env, url) {
     const phone = rawPhone === null ? null : normPhone(rawPhone);
     const email = body.email == null || body.email === '' ? null : String(body.email).trim();
     if (rawPhone !== null && !phone) throw err(400, 'INVALID_PHONE', 'شماره موبایل معتبر نیست');
-    if (email !== null && (email.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))) {
+    if (email !== null && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
       throw err(400, 'INVALID_EMAIL', 'نشانی ایمیل معتبر نیست');
     }
     try {
