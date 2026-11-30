@@ -657,7 +657,7 @@ export async function handleAdminV2(request, env, url) {
       throw err(400, 'INVALID_ACCOUNT_FILTER', 'شماره واحد یا نوع عضویت معتبر نیست');
     }
     const memberRows = await env.DB_V2.prepare(`
-      SELECT m.id AS membership_id,m.user_id,m.valid_from,m.valid_to,u.code AS unit_code,
+      SELECT m.id AS membership_id,m.user_id,m.unit_id,m.valid_from,m.valid_to,u.code AS unit_code,
         a.full_name,a.username,a.phone,a.status
       FROM unit_memberships m JOIN units u ON u.id=m.unit_id JOIN users a ON a.id=m.user_id
       WHERE u.code=? AND m.relation=? ORDER BY m.valid_from DESC,m.id DESC
@@ -670,33 +670,34 @@ export async function handleAdminV2(request, env, url) {
             COALESCE((SELECT SUM(a.amount) FROM payment_allocations a JOIN payments p ON p.id=a.payment_id
               WHERE a.liability_id=l.id AND p.status='verified'),0) AS allocated_amount
           FROM charge_liabilities l JOIN charges c ON c.id=l.charge_id JOIN funds f ON f.id=c.fund_id
-          WHERE l.user_id=?
+          WHERE l.user_id=? AND c.unit_id=?
           UNION ALL
           SELECT 'expense',f.code,e.title,l.amount,
             COALESCE((SELECT SUM(a.amount) FROM expense_payment_allocations a JOIN payments p ON p.id=a.payment_id
               WHERE a.expense_liability_id=l.id AND p.status='verified'),0)
           FROM expense_liabilities l JOIN expenses e ON e.id=l.expense_id JOIN funds f ON f.id=l.fund_id
-          WHERE l.user_id=? ORDER BY fund_code,description
-        `).bind(member.user_id,member.user_id).all(),
+          JOIN expense_shares s ON s.id=l.expense_share_id
+          WHERE l.user_id=? AND s.unit_id=? ORDER BY fund_code,description
+        `).bind(member.user_id,member.unit_id,member.user_id,member.unit_id).all(),
         env.DB_V2.prepare(`
           SELECT p.id,p.fund_id,f.code AS fund_code,p.amount,p.method,p.paid_at,p.status,p.created_at,p.verified_at,
             COALESCE((SELECT SUM(a.amount) FROM payment_allocations a WHERE a.payment_id=p.id),0)
             + COALESCE((SELECT SUM(x.amount) FROM expense_payment_allocations x WHERE x.payment_id=p.id),0) AS allocated_amount
           FROM payments p JOIN funds f ON f.id=p.fund_id
-          WHERE p.payer_user_id=? ORDER BY p.paid_at DESC,p.id DESC LIMIT 200
-        `).bind(member.user_id).all(),
+          WHERE p.payer_user_id=? AND p.unit_id=? ORDER BY p.paid_at DESC,p.id DESC LIMIT 200
+        `).bind(member.user_id,member.unit_id).all(),
         env.DB_V2.prepare(`
           SELECT p.id AS payment_id,'charge' AS source_type,f.code AS fund_code,c.period AS description,a.amount
           FROM payment_allocations a JOIN payments p ON p.id=a.payment_id
           JOIN charge_liabilities l ON l.id=a.liability_id JOIN charges c ON c.id=l.charge_id
-          JOIN funds f ON f.id=c.fund_id WHERE p.payer_user_id=?
+          JOIN funds f ON f.id=c.fund_id WHERE p.payer_user_id=? AND p.unit_id=?
           UNION ALL
           SELECT p.id,'expense',f.code,e.title,a.amount
           FROM expense_payment_allocations a JOIN payments p ON p.id=a.payment_id
           JOIN expense_liabilities l ON l.id=a.expense_liability_id JOIN expenses e ON e.id=l.expense_id
-          JOIN funds f ON f.id=l.fund_id WHERE p.payer_user_id=?
+          JOIN funds f ON f.id=l.fund_id WHERE p.payer_user_id=? AND p.unit_id=?
           ORDER BY payment_id DESC
-        `).bind(member.user_id,member.user_id).all()
+        `).bind(member.user_id,member.unit_id,member.user_id,member.unit_id).all()
       ]);
       const liabilityRows=liabilities.results||[], paymentRows=payments.results||[], totals={};
       for(const code of ['monthly','owner'])totals[code]={billed:0,allocated:0,paid:0};
