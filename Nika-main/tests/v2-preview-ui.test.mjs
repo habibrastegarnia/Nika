@@ -90,6 +90,7 @@ test('v2 preview includes separate miscellaneous cash transaction entry and chai
  assert.match(html,/v2CashTransactionForm/);assert.match(html,/v2CashDirection/);assert.match(html,/v2CashPending/);
  assert.match(js,/cash-transactions/);assert.match(js,/otherCashIn/);assert.match(js,/otherCashOut/);
  assert.match(js,/v2CashSubmit/);assert.match(js,/v2CashRefresh/);
+ assert.match(js,/v2CashTransactionForm[^\n]*!isChair/);
 });
 
 test('v2 preview provides chair-only opening cash balance entry and displays actual fund balance',()=>{

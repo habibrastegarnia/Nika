@@ -53,7 +53,7 @@ function showSession(user) {
   $('v2FinancePanel').classList.toggle('v2-hide', !isChair);
   $('v2ChargePanel').classList.toggle('v2-hide', !isChair);
   $('v2ExpensesPanel').classList.toggle('v2-hide', !canReviewPayments);
-  $('v2CashTransactionForm').classList.toggle('v2-hide', !(user.roles || []).includes('finance_manager'));
+  $('v2CashTransactionForm').classList.toggle('v2-hide', !isChair && !(user.roles || []).includes('finance_manager'));
   $('v2ReportsPanel').classList.toggle('v2-hide', !canReviewPayments);
   $('v2OpeningPanel').classList.toggle('v2-hide', !isChair);
   if(canReviewPayments)loadFinancialReport();
