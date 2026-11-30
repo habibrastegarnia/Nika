@@ -100,6 +100,11 @@ test('v2 admin bootstrap creates first chair atomically; bulk enrollment and rol
     const newChairToken = newChairLogin.headers.get('Set-Cookie').match(/nika_v2_session=([^;]+)/)[1];
     const newChairCookie = 'nika_v2_session=' + newChairToken;
     const formerResident = await DB_V2.prepare("SELECT id FROM users WHERE phone=?").bind('09120000004').first();
+    // The same person may have another active membership of the same type.
+    // Replacing unit 102 must not revoke their resident role for unit 103.
+    const unit103 = await DB_V2.prepare("SELECT id FROM units WHERE code='103'").first();
+    await DB_V2.prepare("INSERT INTO unit_memberships(unit_id,user_id,relation,valid_from,created_by,created_at) VALUES(?,?,'resident',?,?,?)")
+      .bind(unit103.id, formerResident.id, iso, successor.id, iso).run();
     const replacePath = '/api/v2/admin/members/replace';
     const replace = await handleAdminV2(request(replacePath, {
       method: 'POST', cookie: newChairCookie,
@@ -112,6 +117,10 @@ test('v2 admin bootstrap creates first chair atomically; bulk enrollment and rol
       "SELECT valid_to FROM unit_memberships WHERE user_id=? AND relation='resident'"
     ).bind(formerResident.id).first();
     assert.ok(formerMembership.valid_to);
+    const retainedResidentRole = await DB_V2.prepare(`SELECT 1 AS active FROM user_roles ur
+      JOIN roles r ON r.id=ur.role_id
+      WHERE ur.user_id=? AND r.code='resident' AND ur.revoked_at IS NULL`).bind(formerResident.id).first();
+    assert.ok(retainedResidentRole, 'resident role must remain while another current resident membership exists');
     const replacement = await DB_V2.prepare("SELECT id FROM users WHERE phone=?").bind('09120000005').first();
     assert.ok(replacement);
 

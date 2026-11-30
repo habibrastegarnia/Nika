@@ -386,8 +386,12 @@ export async function replaceUnitMemberV2(db, {
     db.prepare(`UPDATE unit_memberships SET valid_to=?
       WHERE id=? AND (valid_to IS NULL OR valid_to>?)`).bind(effectiveAt, current.id, effectiveAt),
     db.prepare(`UPDATE user_roles SET revoked_at=?,revoked_by=?
-      WHERE user_id=? AND role_id=? AND revoked_at IS NULL`)
-      .bind(effectiveAt, actorUserId, current.user_id, role.id),
+      WHERE user_id=? AND role_id=? AND revoked_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM unit_memberships m
+          WHERE m.user_id=? AND m.relation=? AND m.valid_from<=?
+            AND (m.valid_to IS NULL OR m.valid_to>?))`)
+      .bind(effectiveAt, actorUserId, current.user_id, role.id,
+        current.user_id, relation, effectiveAt, effectiveAt),
     db.prepare(`UPDATE user_roles SET revoked_at=?,revoked_by=?
       WHERE user_id=? AND revoked_at IS NULL
         AND role_id IN (SELECT id FROM roles WHERE code IN
