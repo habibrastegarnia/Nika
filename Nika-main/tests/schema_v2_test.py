@@ -101,5 +101,48 @@ class SchemaV2Tests(unittest.TestCase):
         self.assertFalse({"password","password_hash","token","token_hash"} & cols)
 
 
+    def test_v2_role_catalog_and_chair_are_not_assignable(self):
+        roles = dict(self.db.execute("SELECT code,is_assignable FROM roles"))
+        self.assertEqual(
+            set(roles),
+            {"chair", "board_member", "exec_manager", "finance_manager", "owner", "resident", "janitor"},
+        )
+        self.assertEqual(roles["chair"], 0)
+        self.assertTrue(all(value == 1 for code, value in roles.items() if code != "chair"))
+
+    def test_sessions_require_hashed_tokens_and_revocation_fields(self):
+        columns = {row[1] for row in self.db.execute("PRAGMA table_info(sessions)")}
+        self.assertTrue({"token_hash", "issued_at", "expires_at", "revoked_at"} <= columns)
+        self.assertNotIn("token", columns)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                """INSERT INTO sessions(user_id,token_hash,issued_at,expires_at)
+                   VALUES(1,'short','2026-01-01T00:00:00Z','2026-01-02T00:00:00Z')"""
+            )
+
+    def test_permissions_are_resolved_through_role_catalog(self):
+        role_id = self.db.execute("SELECT id FROM roles WHERE code='resident'").fetchone()[0]
+        codes = {
+            row[0] for row in self.db.execute(
+                """SELECT p.code FROM role_permissions rp
+                   JOIN permissions p ON p.id=rp.permission_id
+                   WHERE rp.role_id=?""", (role_id,)
+            )
+        }
+        self.assertIn("finance.self.read", codes)
+        self.assertIn("finance.self.pay", codes)
+        self.assertNotIn("finance.approve", codes)
+
+    def test_bootstrap_grants_store_only_sha256_hashes(self):
+        columns = {row[1] for row in self.db.execute("PRAGMA table_info(bootstrap_grants)")}
+        self.assertIn("token_hash", columns)
+        self.assertNotIn("token", columns)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                """INSERT INTO bootstrap_grants(token_hash,created_at,expires_at)
+                   VALUES('raw-secret','2026-01-01T00:00:00Z','2026-01-02T00:00:00Z')"""
+            )
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
