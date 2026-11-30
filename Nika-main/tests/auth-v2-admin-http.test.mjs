@@ -239,6 +239,7 @@ test('v2 payments require independent verification and allocate only to payer li
   await handleAdminV2(request(boot,{method:'POST',bootstrap:true,body:{unitCode:'101',relation:'owner',fullName:'رئیس',mobile:'09120000001'}}),env,url(boot));
   const login='/api/v2/auth/login',sign=async(password,username='101')=>{const r=await handleAuthV2(request(login,{method:'POST',body:{username,password}}),env,url(login));return 'nika_v2_session='+r.headers.get('Set-Cookie').match(/nika_v2_session=([^;]+)/)[1];};
   const chair=await sign('09120000001');
+  const chairUserIdForIsolation=(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000001'").bind().first()).id;
   const bulk='/api/v2/admin/users/bulk';
   await handleAdminV2(request(bulk,{method:'POST',cookie:chair,body:{members:[{unitCode:'101',relation:'resident',fullName:'ساکن یک',mobile:'09120000002'}]}}),env,url(bulk));
   const rate='/api/v2/admin/finance-settings';
@@ -455,6 +456,27 @@ test('v2 unit financial accounts are restricted to finance roles and include his
   const first=await handleAdminV2(request(path,{cookie:chair}),env,new URL('https://preview.example'+path));
   assert.equal(first.status,200);
   assert.equal((await first.json()).accounts[0].fullName,'ساکن قدیم');
+  // The same person may be linked to more than one unit. The selected unit's
+  // account must not include another unit's liabilities or payments.
+  const formerIdForIsolation=(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000002'").bind().first()).id;
+  const unit103=(await DB_V2.prepare("SELECT id FROM units WHERE code='103'").bind().first()).id;
+  const monthlyFund=(await DB_V2.prepare("SELECT id FROM funds WHERE code='monthly'").bind().first()).id;
+  await DB_V2.prepare("INSERT INTO unit_memberships(unit_id,user_id,relation,valid_from,created_at) VALUES(?,?,'resident',?,?)")
+    .bind(unit103,formerIdForIsolation,iso,iso).run();
+  const chargeResult=await DB_V2.prepare("INSERT INTO charges(fund_id,unit_id,period,base_amount,issued_by,issued_at) VALUES(?,?,'2026-12',50000,?,?)")
+    .bind(monthlyFund,unit103,financeId,iso).run();
+  const chargeId=chargeResult.meta.last_row_id;
+  const liabilityResult=await DB_V2.prepare("INSERT INTO charge_liabilities(charge_id,user_id,amount,period_start,period_end,created_at) VALUES(?,?,50000,'2026-12-01','2026-12-31',?)")
+    .bind(chargeId,formerIdForIsolation,iso).run();
+  const paymentResult=await DB_V2.prepare("INSERT INTO payments(fund_id,payer_user_id,unit_id,amount,method,paid_at,status,recorded_by,verified_by,verified_at,override_reason,created_at) VALUES(?,?,?,50000,'transfer',?,'verified',?,?,?,'test override',?)")
+    .bind(monthlyFund,formerIdForIsolation,unit103,iso,financeId,chairUserIdForIsolation(),iso,iso).run();
+  await DB_V2.prepare("INSERT INTO payment_allocations(payment_id,liability_id,amount,created_at) VALUES(?,?,50000,?)")
+    .bind(paymentResult.meta.last_row_id,liabilityResult.meta.last_row_id,iso).run();
+  const isolatedView=await handleAdminV2(request(path,{cookie:chair}),env,new URL('https://preview.example'+path));
+  const isolatedAccount=(await isolatedView.json()).accounts[0];
+  assert.equal(isolatedAccount.liabilities.length,0);
+  assert.equal(isolatedAccount.payments.length,0);
+  assert.equal(isolatedAccount.allocations.length,0);
   await assert.rejects(()=>handleAdminV2(request(path,{cookie:resident}),env,new URL('https://preview.example'+path)),{status:403});
   const managerView=await handleAdminV2(request(path,{cookie:finance}),env,new URL('https://preview.example'+path));
   assert.equal(managerView.status,200);
