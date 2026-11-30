@@ -8,8 +8,6 @@ const iso = new Date(now * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
 async function database() {
   const db = createDB({ migrationsDir: 'migrations-v2' });
-  await db.prepare("INSERT INTO units(code,floor,status,created_at) VALUES('101',1,'active',?)")
-    .bind(iso).run();
   const { provisionUnitMemberV2 } = await import('../src/auth-v2.js');
   await provisionUnitMemberV2(db, {
     unitCode: '101', relation: 'resident', fullName: 'ساکن آزمایشی',
