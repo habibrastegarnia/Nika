@@ -451,7 +451,7 @@ export async function handleAdminV2(request, env, url) {
     const fund=await env.DB_V2.prepare("SELECT id,liable_relation FROM funds WHERE code=? AND is_active=1").bind(fundCode).first();
     if(!fund)throw err(404,'FUND_NOT_FOUND','صندوق پیدا نشد');
     const now=new Date().toISOString().replace(/\.\d{3}Z$/,'Z');
-    const units=await env.DB_V2.prepare("SELECT u.id,u.code,u.area_sqm,m.user_id FROM units u JOIN unit_memberships m ON m.unit_id=u.id AND m.relation=? AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>=?) WHERE u.status='active' ORDER BY u.code").bind(fund.liable_relation,now,now).all();
+    const units=await env.DB_V2.prepare("SELECT u.id,u.code,u.area_sqm,m.user_id FROM units u JOIN unit_memberships m ON m.unit_id=u.id AND m.relation=? AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>?) WHERE u.status='active' ORDER BY u.code").bind(fund.liable_relation,now,now).all();
     const eligible=units.results||[];
     if(!eligible.length)throw err(409,'NO_ELIGIBLE_UNITS','واحد واجد شرایط برای تقسیم هزینه وجود ندارد');
     let weights=eligible.map(x=>1);
