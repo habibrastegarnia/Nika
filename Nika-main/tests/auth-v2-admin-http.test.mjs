@@ -572,7 +572,10 @@ test('v2 resident requests, private messages, moderated noticeboard, rules and r
   assert.equal(rule.status,201);
   const resolution=await handleAdminV2(request('/api/v2/resolutions',{method:'POST',cookie:chair,body:{meetingDate:'2026-11-30',title:'تعمیر آسانسور',body:'تصویب شد',responsibleUserId:residentId,dueDate:'2026-12-10'}}),env,url('/api/v2/resolutions'));
   assert.equal(resolution.status,201);const resolutionId=(await resolution.json()).resolutionId;
-  await handleAdminV2(request('/api/v2/resolutions/'+resolutionId,{method:'PATCH',cookie:chair,body:{status:'in_progress'}}),env,url('/api/v2/resolutions/'+resolutionId));
+  const resolutionUpdate=await handleAdminV2(request('/api/v2/resolutions/'+resolutionId,{method:'PATCH',cookie:chair,body:{status:'in_progress'}}),env,url('/api/v2/resolutions/'+resolutionId));
+  assert.equal((await resolutionUpdate.json()).status,'in_progress');
+  const persistedResolution=await DB_V2.prepare('SELECT status FROM resolutions WHERE id=?').bind(resolutionId).first();
+  assert.equal(persistedResolution.status,'in_progress');
   const listed=await handleAdminV2(request('/api/v2/resolutions',{cookie:resident}),env,url('/api/v2/resolutions'));
   assert.equal((await listed.json()).resolutions[0].status,'in_progress');
   await assert.rejects(()=>handleAdminV2(request('/api/v2/notices',{method:'POST',cookie:resident,body:{title:'اطلاعیه',body:'نباید مجاز باشد'}}),env,url('/api/v2/notices')),{status:403});
