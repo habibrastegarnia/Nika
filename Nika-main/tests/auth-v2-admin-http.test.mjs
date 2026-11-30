@@ -494,3 +494,25 @@ test('v2 unit financial accounts are restricted to finance roles and include his
   await assert.rejects(()=>handleAdminV2(request('/api/v2/admin/financial-accounts?unitCode=101&relation=tenant',{cookie:chair}),env,url('/api/v2/admin/financial-accounts?unitCode=101&relation=tenant')),{status:400});
  }finally{DB_V2.raw.close();}
 });
+
+
+test('v2 financial audit is restricted and reports clean integrity checks',async()=>{
+ const DB_V2=createDB({migrationsDir:'migrations-v2'}),env={DB_V2,V2_BOOTSTRAP_TOKEN:secret};
+ try{
+  const boot='/api/v2/admin/bootstrap';
+  await handleAdminV2(request(boot,{method:'POST',bootstrap:true,body:{unitCode:'101',relation:'owner',fullName:'رئیس',mobile:'09120000001'}}),env,url(boot));
+  const login='/api/v2/auth/login',sign=async(password)=>{const r=await handleAuthV2(request(login,{method:'POST',body:{username:'101',password}}),env,url(login));return 'nika_v2_session='+r.headers.get('Set-Cookie').match(/nika_v2_session=([^;]+)/)[1];};
+  const chair=await sign('09120000001');
+  await handleAdminV2(request('/api/v2/admin/users/bulk',{method:'POST',cookie:chair,body:{members:[{unitCode:'101',relation:'resident',fullName:'ساکن',mobile:'09120000002'}]}}),env,url('/api/v2/admin/users/bulk'));
+  const resident=await sign('09120000002');
+  const path='/api/v2/admin/financial-audit';
+  const audit=await handleAdminV2(request(path,{cookie:chair}),env,url(path));
+  assert.equal(audit.status,200);
+  const data=await audit.json();
+  assert.equal(data.passed,true);
+  assert.equal(data.issueCount,0);
+  assert.equal(data.checks.length,9);
+  assert.ok(data.checks.every(x=>x.ok&&x.count===0));
+  await assert.rejects(()=>handleAdminV2(request(path,{cookie:resident}),env,url(path)),{status:403});
+ }finally{DB_V2.raw.close();}
+});
