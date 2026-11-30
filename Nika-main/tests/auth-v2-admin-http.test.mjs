@@ -878,7 +878,12 @@ test('v2 payment membership end timestamp is exclusive',async()=>{
   const resident=await sign('09120000002');
   const residentId=(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000002'").first()).id;
   const end=new Date(Date.parse(iso)+60_000).toISOString().replace(/\.000Z$/,'Z');
-  await DB_V2.prepare("UPDATE unit_memberships SET valid_from='2026-01-01T00:00:00Z',valid_to=? WHERE user_id=? AND relation='resident'").bind(end,residentId).run();
+  const updated=await DB_V2.prepare("UPDATE unit_memberships SET valid_from='2026-01-01T00:00:00Z',valid_to=? WHERE user_id=? AND relation='resident'").bind(end,residentId).run();
+  assert.equal(updated.meta.changes,1);
+  const stored=await DB_V2.prepare("SELECT valid_from,valid_to FROM unit_memberships WHERE user_id=? AND relation='resident'").bind(residentId).first();
+  assert.equal(stored.valid_to,end);
+  const atBoundary=await DB_V2.prepare("SELECT COUNT(*) AS n FROM unit_memberships WHERE user_id=? AND relation='resident' AND valid_from<=? AND (valid_to IS NULL OR valid_to>?)").bind(residentId,end,end).first();
+  assert.equal(atBoundary.n,0);
   const before=new Date(Date.parse(end)-1000).toISOString().replace(/\.000Z$/,'Z');
   const accepted=await handleAdminV2(request('/api/v2/payments',{method:'POST',cookie:resident,body:{
    fundCode:'monthly',amount:100,method:'transfer',paidAt:before
