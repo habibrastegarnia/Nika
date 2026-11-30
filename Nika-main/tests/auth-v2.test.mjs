@@ -37,7 +37,7 @@ function fakeDb({ user = null, session = null, assigned = [], chair = null, memb
 }
 
 const activeUser = { id: 7, public_id: 'p7', username: '101', full_name: 'کاربر آزمایشی',
-  phone: null, email: null, must_change_password: 1, status: 'active' };
+  phone: null, email: null, must_change_password: 0, status: 'active' };
 
 test('SHA-256 token hash is lowercase hex and never the raw token', async () => {
   const hash = await sha256Hex('A'.repeat(40));
@@ -55,7 +55,7 @@ test('loadUserV2 resolves role codes, chair tenure, permissions and current memb
   assert.deepEqual(user.delegatedRoles, ['finance_manager']);
   assert.deepEqual(user.permissions, ['finance.approve', 'notices.read']);
   assert.equal(user.unit_memberships[0].unit_code, '101');
-  assert.equal(user.must_change_password, true);
+  assert.equal(user.must_change_password, false);
 });
 
 test('inactive or missing users are not loaded', async () => {
