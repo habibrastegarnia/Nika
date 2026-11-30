@@ -363,3 +363,40 @@ test('v2 expense disbursements require approved expense and independent chair ve
   assert.equal(fund.cashOpeningBalance,5000);assert.equal(fund.cashOpeningDate,'2026-12-01');assert.equal(fund.cashBalance,4100);
  }finally{DB_V2.raw.close();}
 });
+
+
+test('v2 miscellaneous fund cash transactions require finance manager entry and chair review; verified items affect cash balance', async () => {
+ const DB_V2=createDB({migrationsDir:'migrations-v2'}),env={DB_V2,V2_BOOTSTRAP_TOKEN:secret};
+ try{
+  const boot='/api/v2/admin/bootstrap';
+  await handleAdminV2(request(boot,{method:'POST',bootstrap:true,body:{unitCode:'101',relation:'owner',fullName:'رئیس',mobile:'09120000001'}}),env,url(boot));
+  const login='/api/v2/auth/login',sign=async(password,username='101')=>{const r=await handleAuthV2(request(login,{method:'POST',body:{username,password}}),env,url(login));return 'nika_v2_session='+r.headers.get('Set-Cookie').match(/nika_v2_session=([^;]+)/)[1];};
+  const chair=await sign('09120000001');
+  const bulk='/api/v2/admin/users/bulk';
+  await handleAdminV2(request(bulk,{method:'POST',cookie:chair,body:{members:[{unitCode:'101',relation:'resident',fullName:'مدیر مالی',mobile:'09120000002'}]}}),env,url(bulk));
+  const target=await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000002'").bind().first();
+  const role='/api/v2/admin/roles';
+  await handleAdminV2(request(role,{method:'POST',cookie:chair,body:{userId:target.id,roleCode:'finance_manager'}}),env,url(role));
+  const finance=await sign('09120000002');
+  const opening='/api/v2/admin/fund-opening-balances';
+  await handleAdminV2(request(opening,{method:'POST',cookie:chair,body:{fundCode:'monthly',amount:10000,effectiveFrom:'2026-01-01'}}),env,url(opening));
+  const path='/api/v2/admin/cash-transactions';
+  await assert.rejects(()=>handleAdminV2(request(path,{method:'POST',cookie:chair,body:{fundCode:'monthly',direction:'income',title:'درآمد متفرقه',amount:5000,method:'transfer'}}),env,url(path)),{status:403});
+  const income=await handleAdminV2(request(path,{method:'POST',cookie:finance,body:{fundCode:'monthly',direction:'income',title:'کمک داوطلبانه',amount:5000,method:'transfer',occurredAt:'2026-01-10T10:00:00Z'}}),env,url(path));
+  assert.equal(income.status,201);const incomeId=(await income.json()).transaction.id;
+  const withdrawal=await handleAdminV2(request(path,{method:'POST',cookie:finance,body:{fundCode:'monthly',direction:'withdrawal',title:'خرید لوازم',amount:2000,method:'cash',occurredAt:'2026-01-12T10:00:00Z'}}),env,url(path));
+  assert.equal(withdrawal.status,201);const withdrawalId=(await withdrawal.json()).transaction.id;
+  const verify='/api/v2/admin/cash-transactions/'+incomeId+'/verify';
+  await assert.rejects(()=>handleAdminV2(request(verify,{method:'POST',cookie:finance,body:{}}),env,url(verify)),{status:403});
+  await handleAdminV2(request(verify,{method:'POST',cookie:chair,body:{}}),env,url(verify));
+  const verifyOut='/api/v2/admin/cash-transactions/'+withdrawalId+'/verify';
+  await handleAdminV2(request(verifyOut,{method:'POST',cookie:chair,body:{}}),env,url(verifyOut));
+  const reportPath='/api/v2/admin/reports/financial?from=2026-01-01&to=2026-01-31&fundCode=monthly';
+  const report=await handleAdminV2(request(reportPath,{cookie:chair}),env,new URL('https://preview.example'+reportPath));
+  const fund=(await report.json()).funds[0];
+  assert.equal(fund.paymentCashIn,0);assert.equal(fund.otherCashIn,5000);
+  assert.equal(fund.expenseCashOut,0);assert.equal(fund.otherCashOut,2000);
+  assert.equal(fund.cashIn,5000);assert.equal(fund.cashOut,2000);assert.equal(fund.cashMovement,3000);
+  assert.equal(fund.cashBalance,13000);
+ }finally{DB_V2.raw.close();}
+});
