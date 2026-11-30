@@ -93,6 +93,53 @@ $('v2BulkSubmit').addEventListener('click', async () => {
   } catch (error) { output.textContent = error.message; }
   finally { button.disabled = false; }
 });
+
+const roleLabels = {
+  board_member: 'عضو هیئت‌مدیره', exec_manager: 'مدیر اجرایی',
+  finance_manager: 'مدیر مالی', janitor: 'سرایدار',
+  owner: 'مالک واحد', resident: 'ساکن واحد', chair: 'رئیس هیئت‌مدیره'
+};
+let roleUsers = [];
+async function loadRoleUsers() {
+  const output = $('v2RoleStatus'), select = $('v2RoleUser');
+  try {
+    output.textContent = 'در حال دریافت فهرست کاربران…';
+    const data = await request('/api/v2/admin/users');
+    roleUsers = data.users || [];
+    select.replaceChildren(new Option('انتخاب کاربر', ''));
+    roleUsers.forEach(user => {
+      const relation = user.relation === 'owner' ? 'مالک' : 'ساکن';
+      select.add(new Option(user.unit_code + ' | ' + user.full_name + ' (' + relation + ')', String(user.id)));
+    });
+    output.textContent = roleUsers.length ? roleUsers.length + ' عضویت فعال دریافت شد.' : 'هنوز کاربری ثبت نشده است.';
+    showSelectedRoles();
+  } catch (error) { output.textContent = error.message; }
+}
+function showSelectedRoles() {
+  const user = roleUsers.find(x => String(x.id) === $('v2RoleUser').value);
+  $('v2RoleCurrent').textContent = user
+    ? 'نقش‌های فعلی: ' + (user.roles.map(code => roleLabels[code] || code).join('، ') || 'بدون نقش مدیریتی')
+    : '';
+}
+$('v2RoleUser').addEventListener('change', showSelectedRoles);
+$('v2RoleRefresh').addEventListener('click', loadRoleUsers);
+async function changeRole(revoke) {
+  const userId = Number($('v2RoleUser').value), roleCode = $('v2RoleChoice').value;
+  const output = $('v2RoleStatus'), buttons = [$('v2RoleAssign'), $('v2RoleRevoke')];
+  if (!userId) { output.textContent = 'ابتدا یک کاربر انتخاب کنید.'; return; }
+  buttons.forEach(button => button.disabled = true);
+  try {
+    await request('/api/v2/admin/roles', {
+      method: revoke ? 'DELETE' : 'POST', body: { userId, roleCode }
+    });
+    output.textContent = revoke ? 'نقش انتخاب‌شده لغو شد.' : 'نقش با موفقیت واگذار شد.';
+    await loadRoleUsers();
+    $('v2RoleUser').value = String(userId); showSelectedRoles();
+  } catch (error) { output.textContent = error.message; }
+  finally { buttons.forEach(button => button.disabled = false); }
+}
+$('v2RoleAssign').addEventListener('click', () => changeRole(false));
+$('v2RoleRevoke').addEventListener('click', () => changeRole(true));
 $('v2Logout').addEventListener('click', async () => {
   try { await call('/logout', { method: 'POST' }); showLogin(); status.textContent = 'از حساب آزمایشی خارج شدید.'; }
   catch (error) { status.textContent = error.message; }
