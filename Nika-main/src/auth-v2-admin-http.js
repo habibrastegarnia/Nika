@@ -646,6 +646,74 @@ export async function handleAdminV2(request, env, url) {
     return reply({ok:true,from,to,fundCode,direction,status:state,transactions:rows.results||[]});
   }
 
+
+  if (url.pathname === '/api/v2/admin/financial-accounts' && request.method === 'GET') {
+    if (!(user.roles || []).some(x => ['chair','finance_manager'].includes(x))) {
+      throw err(403, 'FINANCE_ROLE_REQUIRED', 'دسترسی مدیر مالی یا رئیس لازم است');
+    }
+    const unitCode = url.searchParams.get('unitCode') || '';
+    const relation = url.searchParams.get('relation') || '';
+    if (!/^[1-8]0[1-4]$/.test(unitCode) || !['owner','resident'].includes(relation)) {
+      throw err(400, 'INVALID_ACCOUNT_FILTER', 'شماره واحد یا نوع عضویت معتبر نیست');
+    }
+    const memberRows = await env.DB_V2.prepare(`
+      SELECT m.id AS membership_id,m.user_id,m.valid_from,m.valid_to,u.code AS unit_code,
+        a.full_name,a.username,a.phone,a.status
+      FROM unit_memberships m JOIN units u ON u.id=m.unit_id JOIN users a ON a.id=m.user_id
+      WHERE u.code=? AND m.relation=? ORDER BY m.valid_from DESC,m.id DESC
+    `).bind(unitCode,relation).all();
+    const accounts = [];
+    for (const member of memberRows.results || []) {
+      const [liabilities,payments,allocationRows] = await Promise.all([
+        env.DB_V2.prepare(`
+          SELECT 'charge' AS source_type,f.code AS fund_code,c.period AS description,l.amount AS billed_amount,
+            COALESCE((SELECT SUM(a.amount) FROM payment_allocations a JOIN payments p ON p.id=a.payment_id
+              WHERE a.liability_id=l.id AND p.status='verified'),0) AS allocated_amount
+          FROM charge_liabilities l JOIN charges c ON c.id=l.charge_id JOIN funds f ON f.id=c.fund_id
+          WHERE l.user_id=?
+          UNION ALL
+          SELECT 'expense',f.code,e.title,l.amount,
+            COALESCE((SELECT SUM(a.amount) FROM expense_payment_allocations a JOIN payments p ON p.id=a.payment_id
+              WHERE a.expense_liability_id=l.id AND p.status='verified'),0)
+          FROM expense_liabilities l JOIN expenses e ON e.id=l.expense_id JOIN funds f ON f.id=l.fund_id
+          WHERE l.user_id=? ORDER BY fund_code,description
+        `).bind(member.user_id,member.user_id).all(),
+        env.DB_V2.prepare(`
+          SELECT p.id,p.fund_id,f.code AS fund_code,p.amount,p.method,p.paid_at,p.status,p.created_at,p.verified_at,
+            COALESCE((SELECT SUM(a.amount) FROM payment_allocations a WHERE a.payment_id=p.id),0)
+            + COALESCE((SELECT SUM(x.amount) FROM expense_payment_allocations x WHERE x.payment_id=p.id),0) AS allocated_amount
+          FROM payments p JOIN funds f ON f.id=p.fund_id
+          WHERE p.payer_user_id=? ORDER BY p.paid_at DESC,p.id DESC LIMIT 200
+        `).bind(member.user_id).all(),
+        env.DB_V2.prepare(`
+          SELECT p.id AS payment_id,'charge' AS source_type,f.code AS fund_code,c.period AS description,a.amount
+          FROM payment_allocations a JOIN payments p ON p.id=a.payment_id
+          JOIN charge_liabilities l ON l.id=a.liability_id JOIN charges c ON c.id=l.charge_id
+          JOIN funds f ON f.id=c.fund_id WHERE p.payer_user_id=?
+          UNION ALL
+          SELECT p.id,'expense',f.code,e.title,a.amount
+          FROM expense_payment_allocations a JOIN payments p ON p.id=a.payment_id
+          JOIN expense_liabilities l ON l.id=a.expense_liability_id JOIN expenses e ON e.id=l.expense_id
+          JOIN funds f ON f.id=l.fund_id WHERE p.payer_user_id=?
+          ORDER BY payment_id DESC
+        `).bind(member.user_id,member.user_id).all()
+      ]);
+      const liabilityRows=liabilities.results||[], paymentRows=payments.results||[], totals={};
+      for(const code of ['monthly','owner'])totals[code]={billed:0,allocated:0,paid:0};
+      for(const item of liabilityRows){const x=totals[item.fund_code];if(x){x.billed+=Number(item.billed_amount||0);x.allocated+=Number(item.allocated_amount||0);}}
+      for(const item of paymentRows)if(item.status==='verified'&&totals[item.fund_code])totals[item.fund_code].paid+=Number(item.amount||0);
+      accounts.push({
+        membershipId:member.membership_id,userId:member.user_id,unitCode:member.unit_code,relation,
+        fullName:member.full_name,username:member.username,phone:member.phone,userStatus:member.status,
+        validFrom:member.valid_from,validTo:member.valid_to,
+        balances:Object.entries(totals).map(([fundCode,x])=>({fundCode,...x,balance:x.billed-x.paid,
+          outstanding:Math.max(0,x.billed-x.allocated),credit:Math.max(0,x.paid-x.billed)})),
+        liabilities:liabilityRows,payments:paymentRows,allocations:allocationRows.results||[]
+      });
+    }
+    return reply({ok:true,unitCode,relation,accounts});
+  }
+
   if (request.method === 'GET' && url.pathname === '/api/v2/admin/reports/financial') {
     if (!(user.roles || []).some(x => ['chair', 'finance_manager'].includes(x))) {
       throw err(403, 'FINANCE_ROLE_REQUIRED', 'دسترسی مالی لازم است');
