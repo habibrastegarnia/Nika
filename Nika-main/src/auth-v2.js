@@ -642,7 +642,7 @@ export async function bootstrapInitialChairV2(db, {
       typeof unitCode !== 'string' || !/^([1-8])0[1-4]$/.test(unitCode) ||
       !['owner', 'resident'].includes(relation) ||
       typeof fullName !== 'string' || fullName.trim().length < 2 || fullName.trim().length > 120 ||
-      typeof mobile !== 'string' || !/^\\d{8,15}$/.test(mobile) ||
+      typeof mobile !== 'string' || !/^\d{8,15}$/.test(mobile) ||
       !Number.isSafeInteger(nowSeconds)) throw new TypeError('INVALID_INITIAL_CHAIR');
   const unit = await db.prepare("SELECT id FROM units WHERE code=? AND status='active'").bind(unitCode).first();
   if (!unit) throw new Error('UNIT_NOT_FOUND');
