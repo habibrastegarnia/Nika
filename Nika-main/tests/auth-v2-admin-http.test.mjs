@@ -97,7 +97,7 @@ test('v2 admin bootstrap creates first chair atomically; bulk enrollment and rol
     const replace = await handleAdminV2(request(replacePath, {
       method: 'POST', cookie: newChairCookie,
       body: { unitCode: '102', relation: 'resident', fullName: 'ساکن جایگزین', mobile: '09120000005',
-        effectiveAt: new Date((now + 60) * 1000).toISOString().replace(/\\.\\d{3}Z$/, 'Z') }
+        effectiveAt: new Date((now + 60) * 1000).toISOString().slice(0, 19) + 'Z' }
     }), env, url(replacePath));
     assert.equal(replace.status, 201);
     assert.equal((await replace.json()).result.former_account_preserved, true);
