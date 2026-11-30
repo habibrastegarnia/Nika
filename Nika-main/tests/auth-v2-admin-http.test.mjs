@@ -319,6 +319,7 @@ test('v2 expenses split equally, require independent chair approval, and create 
   const chair=await sign('09120000001');
   const chairUserIdForIsolation=(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000001'").bind().first()).id;
   await handleAdminV2(request('/api/v2/admin/users/bulk',{method:'POST',cookie:chair,body:{members:[{unitCode:'101',relation:'resident',fullName:'ساکن',mobile:'09120000002'}]}}),env,url('/api/v2/admin/users/bulk'));
+  await DB_V2.prepare("UPDATE unit_memberships SET valid_to='2099-12-31T23:59:59Z' WHERE user_id=(SELECT id FROM users WHERE phone='09120000002')").run();
   await handleAdminV2(request('/api/v2/admin/users/bulk',{method:'POST',cookie:chair,body:{members:[{unitCode:'102',relation:'owner',fullName:'مالک دوم',mobile:'09120000003'},{unitCode:'102',relation:'resident',fullName:'ساکن دوم',mobile:'09120000004'}]}}),env,url('/api/v2/admin/users/bulk'));
   await DB_V2.prepare("UPDATE unit_memberships SET valid_from='2099-01-01T00:00:00Z' WHERE user_id=(SELECT id FROM users WHERE phone='09120000004')").run();
    const managerId=(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000003'").bind().first()).id;
