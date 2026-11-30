@@ -47,5 +47,5 @@ jobs:
             test -f "Nika-main/migrations-v2/$migration"
           done
           count=$(find Nika-main/migrations-v2 -maxdepth 1 -type f -name '*.sql' | wc -l)
-          test "$count" -eq 14
-          echo "All fourteen v2 migration files are present."
+          test "$count" -eq 15
+          echo "All fifteen v2 migration files are present."
