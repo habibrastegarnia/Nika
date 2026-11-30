@@ -7,11 +7,13 @@ on:
     paths:
       - 'Nika-main/src/auth-v2.js'
       - 'Nika-main/src/auth-v2-http.js'
+      - 'Nika-main/src/auth-v2-admin-http.js'
       - 'Nika-main/src/index.js'
       - 'Nika-main/src/lib.js'
       - 'Nika-main/tests/auth-v2.test.mjs'
       - 'Nika-main/tests/auth-v2-d1.integration.test.mjs'
       - 'Nika-main/tests/auth-v2-http.test.mjs'
+      - 'Nika-main/tests/auth-v2-admin-http.test.mjs'
       - 'Nika-main/migrations-v2/**'
       - 'Nika-main/tests/d1-shim.mjs'
       - 'Nika-main/package.json'
@@ -42,4 +44,4 @@ jobs:
           node-version: 22
       - name: Run isolated v2 authentication tests
         working-directory: Nika-main
-        run: node --no-warnings --experimental-sqlite --test tests/auth-v2.test.mjs tests/auth-v2-d1.integration.test.mjs tests/auth-v2-http.test.mjs
+        run: node --no-warnings --experimental-sqlite --test tests/auth-v2.test.mjs tests/auth-v2-d1.integration.test.mjs tests/auth-v2-http.test.mjs tests/auth-v2-admin-http.test.mjs
