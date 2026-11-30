@@ -549,8 +549,8 @@ export async function provisionBuildingMembersV2(db, {
 
   const existing = await db.prepare(`SELECT u.code AS unit_code,m.relation
     FROM unit_memberships m JOIN units u ON u.id=m.unit_id
-    WHERE m.valid_to IS NULL AND (${members.map(() => '(u.code=? AND m.relation=?)').join(' OR ')})`)
-    .bind(...members.flatMap(x => [x.unitCode, x.relation])).all();
+    WHERE (m.valid_to IS NULL OR m.valid_to>?) AND (${members.map(() => '(u.code=? AND m.relation=?)').join(' OR ')})`)
+    .bind(now, ...members.flatMap(x => [x.unitCode, x.relation])).all();
   const occupied = new Set((existing.results || []).map(x => x.unit_code + ':' + x.relation));
   if (members.some(x => occupied.has(x.unitCode + ':' + x.relation))) {
     throw new Error('CURRENT_UNIT_MEMBER_EXISTS');
