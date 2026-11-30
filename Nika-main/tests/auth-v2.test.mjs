@@ -348,3 +348,71 @@ test('chair succession reports a missing active chair tenure without claiming su
     actorUserId: 7, successorUserId: 8, nowSeconds: NOW
   }), { message: 'CHAIR_TRANSFER_NOT_COMPLETED' });
 });
+
+
+test('member replacement is chair-authorized, closes old membership and preserves old account', async () => {
+  const { replaceUnitMemberV2 } = await import('../src/auth-v2.js');
+  const calls = [];
+  const db = {
+    prepare(sql) { return { bind(...args) { return {
+      async first() {
+        calls.push({ sql, args, kind: 'first' });
+        if (sql.includes('FROM chair_tenures')) return { id: 2 };
+        if (sql.includes('FROM units')) return { id: 3 };
+        if (sql.includes('FROM unit_memberships')) return { id: 4, user_id: 9 };
+        if (sql.includes('FROM roles')) return { id: 5 };
+        return null;
+      },
+      async run() { return { meta: { changes: 1 } }; }
+    }; } }; },
+    async batch(statements) {
+      calls.push(...statements.map(x => ({ sql: x.sql, args: x.args, kind: 'batch' })));
+      return statements.map(() => ({ meta: { changes: 1 } }));
+    }
+  };
+  const result = await replaceUnitMemberV2(db, {
+    actorUserId: 7, unitCode: '301', relation: 'resident',
+    fullName: 'Resident Two', mobile: '09123456789',
+    effectiveAt: nowIso, nowSeconds: NOW
+  });
+  assert.equal(result.former_user_id, 9);
+  assert.equal(result.former_account_preserved, true);
+  assert.equal(calls.filter(x => x.kind === 'batch').length, 6);
+  assert.match(calls.find(x => x.kind === 'batch').sql, /UPDATE unit_memberships SET valid_to/);
+  assert.match(calls.find(x => x.kind === 'batch' && /INSERT INTO users/.test(x.sql)).sql, /INSERT INTO users/);
+});
+
+test('member replacement rejects a non-chair before any write', async () => {
+  const { replaceUnitMemberV2 } = await import('../src/auth-v2.js');
+  let batches = 0;
+  const db = {
+    prepare(sql) { return { bind() { return { async first() {
+      if (sql.includes('FROM chair_tenures')) return null;
+      return null;
+    } }; } }; },
+    async batch() { batches++; return []; }
+  };
+  await assert.rejects(() => replaceUnitMemberV2(db, {
+    actorUserId: 99, unitCode: '301', relation: 'resident',
+    fullName: 'Resident Two', mobile: '09123456789',
+    effectiveAt: nowIso, nowSeconds: NOW
+  }), { message: 'CHAIR_AUTH_REQUIRED' });
+  assert.equal(batches, 0);
+});
+
+test('member replacement requires chair succession before replacing the current chair', async () => {
+  const { replaceUnitMemberV2 } = await import('../src/auth-v2.js');
+  let batches = 0;
+  const db = { prepare(sql) { return { bind() { return { async first() {
+    if (sql.includes('FROM chair_tenures')) return { id: 2 };
+    if (sql.includes('FROM units')) return { id: 3 };
+    if (sql.includes('FROM unit_memberships')) return { id: 4, user_id: 8 };
+    return null;
+  } }; } }; }, async batch() { batches++; return []; } };
+  await assert.rejects(() => replaceUnitMemberV2(db, {
+    actorUserId: 7, unitCode: '301', relation: 'owner',
+    fullName: 'Owner Two', mobile: '09123456789',
+    effectiveAt: nowIso, nowSeconds: NOW
+  }), { message: 'CHAIR_SUCCESSION_REQUIRED' });
+  assert.equal(batches, 0);
+});
