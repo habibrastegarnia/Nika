@@ -231,3 +231,31 @@ test('v2 charge issuance creates person-specific liabilities and ledger debits o
   assert.ok(rows.results.some(x=>x.user_id===resident.id));
  }finally{DB_V2.raw.close();}
 });
+
+test('v2 payments require independent verification and allocate only to payer liabilities',async()=>{
+ const DB_V2=createDB({migrationsDir:'migrations-v2'}),env={DB_V2,V2_BOOTSTRAP_TOKEN:secret};
+ try{
+  const boot='/api/v2/admin/bootstrap';
+  await handleAdminV2(request(boot,{method:'POST',bootstrap:true,body:{unitCode:'101',relation:'owner',fullName:'رئیس',mobile:'09120000001'}}),env,url(boot));
+  const login='/api/v2/auth/login',sign=async(password)=>{const r=await handleAuthV2(request(login,{method:'POST',body:{username:'101',password}}),env,url(login));return 'nika_v2_session='+r.headers.get('Set-Cookie').match(/nika_v2_session=([^;]+)/)[1];};
+  const chair=await sign('09120000001');
+  const bulk='/api/v2/admin/users/bulk';
+  await handleAdminV2(request(bulk,{method:'POST',cookie:chair,body:{members:[{unitCode:'101',relation:'resident',fullName:'ساکن یک',mobile:'09120000002'}]}}),env,url(bulk));
+  const rate='/api/v2/admin/finance-settings';
+  await handleAdminV2(request(rate,{method:'PUT',cookie:chair,body:{fundCode:'monthly',amountPerUnit:1000,validFrom:'2026-01-01'}}),env,url(rate));
+  const issue='/api/v2/admin/charges/issue';
+  await handleAdminV2(request(issue,{method:'POST',cookie:chair,body:{fundCode:'monthly',period:'2026-01'}}),env,url(issue));
+  const resident=await sign('09120000002'),pay='/api/v2/payments';
+  const recorded=await handleAdminV2(request(pay,{method:'POST',cookie:resident,body:{fundCode:'monthly',amount:1500,method:'transfer'}}),env,url(pay));
+  assert.equal(recorded.status,201);const id=(await recorded.json()).payment.id;
+  const verify='/api/v2/admin/payments/'+id+'/verify';
+  await assert.rejects(()=>handleAdminV2(request(verify,{method:'POST',cookie:resident,body:{}}),env,url(verify)),{status:403});
+  const list=await handleAdminV2(request('/api/v2/admin/payments',{cookie:chair}),env,url('/api/v2/admin/payments'));
+  assert.equal((await list.json()).payments.length,1);
+  const approved=await handleAdminV2(request(verify,{method:'POST',cookie:chair,body:{}}),env,url(verify));
+  const result=await approved.json();assert.equal(result.status,'verified');assert.equal(result.allocatedAmount,1000);assert.equal(result.remainingCredit,500);
+  const summary=await handleAdminV2(request('/api/v2/payments/me',{cookie:resident}),env,url('/api/v2/payments/me'));
+  const data=await summary.json();assert.equal(data.payments[0].status,'verified');assert.equal(data.payments[0].allocated_amount,1000);
+  assert.ok(data.balances.some(x=>x.fund_code==='monthly'&&x.billed===1000&&x.allocated===1000));
+ }finally{DB_V2.raw.close();}
+});
