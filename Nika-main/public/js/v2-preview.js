@@ -34,6 +34,8 @@ function showSession(user) {
   $('v2RolesPanel').classList.toggle('v2-hide', !isChair);
   $('v2ChairTransferPanel').classList.toggle('v2-hide', !isChair);
   $('v2ReplacePanel').classList.toggle('v2-hide', !isChair);
+  $('v2BuildingPanel').classList.toggle('v2-hide', !isChair);
+  if (isChair) loadBuildingProfile();
   if (isChair) loadRoleUsers();
 }
 function showLogin(message = '') {
@@ -43,6 +45,7 @@ function showLogin(message = '') {
   $('v2RolesPanel').classList.add('v2-hide');
   $('v2ChairTransferPanel').classList.add('v2-hide');
   $('v2ReplacePanel').classList.add('v2-hide');
+  $('v2BuildingPanel').classList.add('v2-hide');
   form.classList.remove('v2-hide');
   errorBox.textContent = message;
 }
@@ -223,3 +226,72 @@ $('v2ReplaceSubmit').addEventListener('click', async () => {
   } catch (error) { output.textContent = error.message; }
   finally { button.disabled = false; }
 });
+
+
+async function loadBuildingProfile() {
+  const output = $('v2BuildingStatus');
+  try {
+    const data = await request('/api/v2/admin/building');
+    const b = data.building || {};
+    $('v2BuildingName').value = b.building_name || '';
+    $('v2BuildingAddress').value = b.address || '';
+    $('v2BuildingType').value = b.building_type || 'mixed';
+    $('v2BuildingNotes').value = b.notes || '';
+    output.textContent = 'ساختار ساختمان: ' + b.floors + ' طبقه، هر طبقه ' + b.units_per_floor + ' واحد.';
+  } catch (error) { output.textContent = error.message; }
+}
+$('v2BuildingSave').addEventListener('click', async () => {
+  const button = $('v2BuildingSave'), output = $('v2BuildingStatus');
+  button.disabled = true;
+  try {
+    await request('/api/v2/admin/building', { method: 'PUT', body: {
+      buildingName: $('v2BuildingName').value,
+      address: $('v2BuildingAddress').value,
+      buildingType: $('v2BuildingType').value,
+      notes: $('v2BuildingNotes').value
+    }});
+    output.textContent = 'مشخصات ساختمان ذخیره شد.';
+    await loadBuildingProfile();
+  } catch (error) { output.textContent = error.message; }
+  finally { button.disabled = false; }
+});
+async function loadBuildingUnits() {
+  const output = $('v2UnitsList');
+  output.textContent = 'در حال دریافت فهرست واحدها…';
+  try {
+    const data = await request('/api/v2/admin/units');
+    output.replaceChildren();
+    (data.units || []).forEach(unit => {
+      const row = document.createElement('div');
+      row.style.cssText = 'border:1px solid #e4e7ec;border-radius:10px;padding:10px;margin:8px 0;background:#fff';
+      const title = document.createElement('strong');
+      title.textContent = 'واحد ' + unit.code + ' | طبقه ' + unit.floor + ' | ' + (unit.member_count || 0) + ' عضو';
+      const details = document.createElement('div');
+      details.textContent = unit.members || 'مالک یا ساکن ثبت نشده';
+      const controls = document.createElement('div');
+      controls.style.cssText = 'display:flex;gap:8px;align-items:center;margin-top:8px';
+      const area = document.createElement('input');
+      area.className = 'v2-field'; area.style.margin = '0'; area.style.width = '42%';
+      area.type = 'number'; area.min = '1'; area.step = '0.1';
+      area.placeholder = 'متراژ'; area.value = unit.area_sqm ?? '';
+      const state = document.createElement('select');
+      state.className = 'v2-field'; state.style.margin = '0'; state.style.width = '32%';
+      state.add(new Option('فعال','active')); state.add(new Option('غیرفعال','inactive')); state.value = unit.status;
+      const save = document.createElement('button');
+      save.className = 'v2-btn'; save.style.width = '26%'; save.textContent = 'ذخیره';
+      save.addEventListener('click', async () => {
+        save.disabled = true;
+        try {
+          await request('/api/v2/admin/units/' + unit.code, { method: 'PATCH', body: {
+            areaSqm: area.value === '' ? null : Number(area.value), status: state.value
+          }});
+          save.textContent = 'ثبت شد';
+        } catch (error) { save.textContent = error.message; }
+        finally { save.disabled = false; }
+      });
+      controls.append(area,state,save); row.append(title,details,controls); output.append(row);
+    });
+    if (!(data.units || []).length) output.textContent = 'واحدی یافت نشد.';
+  } catch (error) { output.textContent = error.message; }
+}
+$('v2UnitsRefresh').addEventListener('click', loadBuildingUnits);
