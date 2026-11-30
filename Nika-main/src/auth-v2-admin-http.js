@@ -588,7 +588,7 @@ export async function handleAdminV2(request, env, url) {
     const fundCode=url.searchParams.get('fundCode')||'all';
     const direction=url.searchParams.get('direction')||'all';
     const state=url.searchParams.get('status')||'all';
-    if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(from)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(to)||from>to||
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(from)||!/^\d{4}-\d{2}-\d{2}$/.test(to)||from>to||
        !['all','monthly','owner'].includes(fundCode)||!['all','income','withdrawal'].includes(direction)||
        !['all','verified','rejected','recorded'].includes(state)) throw err(400,'INVALID_LEDGER_FILTER','فیلترهای دفتر گردش معتبر نیست');
     const rows=await env.DB_V2.prepare(`
