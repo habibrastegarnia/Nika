@@ -5,7 +5,7 @@
 CREATE TABLE users (
   id INTEGER PRIMARY KEY,
   public_id TEXT NOT NULL UNIQUE,
-  username TEXT NOT NULL UNIQUE,
+  username TEXT NOT NULL,
   full_name TEXT NOT NULL,
   phone TEXT,
   email TEXT,
@@ -17,6 +17,8 @@ CREATE TABLE users (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+CREATE INDEX ix_users_username_status ON users(username,status);
 
 CREATE TABLE roles (
   id INTEGER PRIMARY KEY,
