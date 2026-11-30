@@ -31,6 +31,12 @@ body{background:#f3f5f8;font-family:inherit}.v2-preview{max-width:460px;margin:8
 <label for="v2PaymentMethod">روش پرداخت</label><select id="v2PaymentMethod" class="v2-field"><option value="transfer">انتقال بانکی</option><option value="card">کارت‌خوان</option><option value="cash">نقدی</option><option value="other">سایر</option></select>
 <button id="v2PaymentSubmit" class="v2-btn" type="button">ثبت پرداخت</button><p id="v2PaymentStatus" class="v2-error" role="status"></p><div id="v2PaymentHistory" class="v2-muted"></div></details>
 <details id="v2PaymentReviewPanel" class="v2-setup v2-hide"><summary>بررسی و تأیید پرداخت‌ها</summary><button id="v2PaymentRefresh" class="v2-btn" type="button">دریافت پرداخت‌های در انتظار</button><div id="v2PaymentPending" class="v2-muted"></div></details>
+<details id="v2ExpensesPanel" class="v2-setup v2-hide"><summary>ثبت و تأیید هزینه‌های ساختمان</summary>
+<label for="v2ExpenseFund">صندوق هزینه</label><select id="v2ExpenseFund" class="v2-field"><option value="monthly">شارژ ماهانه (ساکنان)</option><option value="owner">شارژ مالکانه (مالکان)</option></select>
+<label for="v2ExpenseTitle">شرح هزینه</label><input id="v2ExpenseTitle" class="v2-field" maxlength="160">
+<label for="v2ExpenseAmount">مبلغ کل (تومان)</label><input id="v2ExpenseAmount" class="v2-field" type="number" min="1">
+<label for="v2ExpenseSplit">روش تقسیم</label><select id="v2ExpenseSplit" class="v2-field"><option value="equal">مساوی بین واحدها</option><option value="area">بر اساس متراژ</option><option value="headcount">بر اساس تعداد ساکنان</option></select>
+<button id="v2ExpenseSubmit" class="v2-btn" type="button">ثبت هزینه برای بررسی</button><p id="v2ExpenseStatus" class="v2-error" role="status"></p><div id="v2ExpenseList" class="v2-muted"></div></details>
 <details id="v2BulkPanel" class="v2-setup v2-hide">
 <summary>ثبت گروهی اطلاعات ۳۲ واحد</summary>
 <p class="v2-muted">هر ردیف: شماره واحد، نوع عضویت (owner یا resident)، نام و نام خانوادگی، موبایل؛ ستون‌ها را با ویرگول جدا کنید. فقط کاربران ثبت‌نشده را وارد کنید؛ حساب رئیس اولیه را دوباره وارد نکنید. حداکثر ۶۴ کاربر در هر نوبت ثبت می‌شود. اطلاعات فقط در دیتابیس مستقل نسخه آزمایشی ذخیره می‌شود.</p>
