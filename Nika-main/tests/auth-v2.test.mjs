@@ -582,3 +582,48 @@ test('building enrollment rejects non-chair actors before enrollment queries', a
   assert.equal(queries, 1);
   assert.equal(batches, 0);
 });
+
+
+test('first chair bootstrap consumes one hashed grant and creates tenure in one batch', async () => {
+  const { completeChairBootstrapV2 } = await import('../src/auth-v2.js');
+  let captured;
+  const db = { prepare(sql) { return { bind(...args) { return { sql, args }; } }; },
+    async batch(statements) {
+      captured = statements;
+      return statements.map(() => ({ meta: { changes: 1 } }));
+    }
+  };
+  const result = await completeChairBootstrapV2(db, {
+    bootstrapToken: 'one-time-bootstrap-token-with-enough-entropy',
+    userId: 7, nowSeconds: NOW
+  });
+  assert.equal(result.completed, true);
+  assert.equal(result.role, 'chair');
+  assert.equal(captured.length, 3);
+  assert.match(captured[0].sql, /JOIN bootstrap_grants/);
+  assert.match(captured[0].sql, /NOT EXISTS\(SELECT 1 FROM chair_tenures/);
+  assert.match(captured[1].sql, /status='completed'/);
+  assert.match(captured[2].sql, /INSERT INTO chair_tenures/);
+  assert.equal(captured[0].args[1], await sha256Hex('one-time-bootstrap-token-with-enough-entropy'));
+});
+
+test('chair bootstrap rejects malformed one-time token before database access', async () => {
+  const { completeChairBootstrapV2 } = await import('../src/auth-v2.js');
+  let batches = 0;
+  const db = { async batch() { batches++; return []; } };
+  await assert.rejects(() => completeChairBootstrapV2(db, {
+    bootstrapToken: 'short', userId: 7, nowSeconds: NOW
+  }), { message: 'INVALID_CHAIR_BOOTSTRAP' });
+  assert.equal(batches, 0);
+});
+
+test('chair bootstrap does not claim success when grant or eligible member is missing', async () => {
+  const { completeChairBootstrapV2 } = await import('../src/auth-v2.js');
+  const db = { prepare(sql) { return { bind(...args) { return { sql, args }; } }; },
+    async batch() { return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 0 } }]; }
+  };
+  await assert.rejects(() => completeChairBootstrapV2(db, {
+    bootstrapToken: 'one-time-bootstrap-token-with-enough-entropy',
+    userId: 7, nowSeconds: NOW
+  }), { message: 'CHAIR_BOOTSTRAP_NOT_COMPLETED' });
+});
