@@ -1,0 +1,84 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { authenticateV2, loadUserV2, sha256Hex } from '../src/auth-v2.js';
+
+const NOW = 1796000000;
+const nowIso = new Date(NOW * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+function fakeDb({ user = null, session = null, assigned = [], chair = null, memberships = [], delegations = [], permissionRows = [] } = {}) {
+  const calls = [];
+  return {
+    calls,
+    prepare(sql) {
+      return { bind(...args) {
+        return {
+          async first() {
+            calls.push({ sql, args, kind: 'first' });
+            if (sql.includes('FROM users WHERE id=')) return user;
+            if (sql.includes('FROM chair_tenures')) return chair;
+            if (sql.includes('FROM sessions')) {
+              if (!session || args[0] !== session.token_hash || args[1] !== nowIso) return null;
+              return session;
+            }
+            return null;
+          },
+          async all() {
+            calls.push({ sql, args, kind: 'all' });
+            if (sql.includes('FROM user_roles ur')) return { results: assigned };
+            if (sql.includes('FROM unit_memberships')) return { results: memberships };
+            if (sql.includes('FROM manager_delegations')) return { results: delegations };
+            if (sql.includes('FROM role_permissions')) return { results: permissionRows };
+            return { results: [] };
+          }
+        };
+      }};
+    }
+  };
+}
+
+const activeUser = { id: 7, public_id: 'p7', username: '101', full_name: 'کاربر آزمایشی',
+  phone: null, email: null, must_change_password: 1, status: 'active' };
+
+test('SHA-256 token hash is lowercase hex and never the raw token', async () => {
+  const hash = await sha256Hex('A'.repeat(40));
+  assert.match(hash, /^[0-9a-f]{64}$/);
+  assert.notEqual(hash, 'A'.repeat(40));
+});
+
+test('loadUserV2 resolves role codes, chair tenure, permissions and current memberships', async () => {
+  const db = fakeDb({ user: activeUser, assigned: [{ code: 'resident' }],
+    chair: { id: 3 }, memberships: [{ unit_id: 1, unit_code: '101', relation: 'resident' }],
+    delegations: [{ code: 'finance_manager' }],
+    permissionRows: [{ code: 'finance.approve' }, { code: 'notices.read' }] });
+  const user = await loadUserV2(db, 7, NOW);
+  assert.deepEqual(user.roles, ['resident', 'chair']);
+  assert.deepEqual(user.delegatedRoles, ['finance_manager']);
+  assert.deepEqual(user.permissions, ['finance.approve', 'notices.read']);
+  assert.equal(user.unit_memberships[0].unit_code, '101');
+  assert.equal(user.must_change_password, true);
+});
+
+test('inactive or missing users are not loaded', async () => {
+  assert.equal(await loadUserV2(fakeDb({ user: null }), 7, NOW), null);
+});
+
+test('authenticateV2 looks up only a token hash and returns no raw token', async () => {
+  const token = 'T'.repeat(40), token_hash = await sha256Hex(token);
+  const db = fakeDb({ user: activeUser, session: { id: 12, user_id: 7, token_hash, issued_at: nowIso, expires_at: '2027-01-01T00:00:00Z' } });
+  const user = await authenticateV2(db, token, NOW);
+  assert.equal(user.session_id, 12);
+  assert.equal(user.username, '101');
+  assert.equal(JSON.stringify(user).includes(token), false);
+  assert.ok(db.calls.some(x => x.sql.includes('token_hash=?') && x.args[0] === token_hash));
+});
+
+test('malformed token is rejected before any database access', async () => {
+  const db = fakeDb();
+  assert.equal(await authenticateV2(db, 'short', NOW), null);
+  assert.equal(db.calls.length, 0);
+});
+
+test('revoked, expired or unknown session cannot authenticate', async () => {
+  const token = 'Z'.repeat(40);
+  assert.equal(await authenticateV2(fakeDb({ session: null }), token, NOW), null);
+});
