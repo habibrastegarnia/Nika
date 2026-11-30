@@ -133,7 +133,7 @@ export async function handleAdminV2(request, env, url) {
     const member=await env.DB_V2.prepare(`
       SELECT m.unit_id FROM unit_memberships m JOIN units u ON u.id=m.unit_id
       WHERE m.user_id=? AND m.relation=? AND u.code=?
-        AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>?)
+        AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>=?)
       ORDER BY m.valid_from DESC LIMIT 1
     `).bind(user.id,fund.liable_relation,user.username,paidAt,paidAt).first();
     if(!member) throw err(403,'PAYMENT_RELATION_REQUIRED','برای این واحد عضویت معتبر متناسب با نوع پرداخت پیدا نشد');
@@ -398,7 +398,7 @@ export async function handleAdminV2(request, env, url) {
     if(!fund) throw err(404,'FUND_NOT_FOUND','صندوق پیدا نشد');
     const rate=await env.DB_V2.prepare('SELECT id,amount_per_unit,valid_from FROM fund_rates WHERE fund_id=? AND valid_from<=? AND (valid_to IS NULL OR valid_to>?) ORDER BY valid_from DESC LIMIT 1').bind(fund.id,start,start).first();
     if(!rate) throw err(409,'FUND_RATE_NOT_FOUND','برای ماه انتخاب‌شده نرخ معتبری ثبت نشده است');
-    const eligible=await env.DB_V2.prepare('SELECT u.id AS unit_id,u.code,m.user_id FROM units u JOIN unit_memberships m ON m.unit_id=u.id AND m.relation=? AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>?) WHERE u.status=\'active\' ORDER BY u.code').bind(fund.liable_relation,startAt,endExclusiveAt).all();
+    const eligible=await env.DB_V2.prepare('SELECT u.id AS unit_id,u.code,m.user_id FROM units u JOIN unit_memberships m ON m.unit_id=u.id AND m.relation=? AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>=?) WHERE u.status=\'active\' ORDER BY u.code').bind(fund.liable_relation,startAt,endExclusiveAt).all();
     const existing=await env.DB_V2.prepare('SELECT unit_id FROM charges WHERE fund_id=? AND period=?').bind(fund.id,period).all();
     const existingIds=new Set((existing.results||[]).map(x=>x.unit_id)), rows=eligible.results||[];
     const active=await env.DB_V2.prepare('SELECT id,code FROM units WHERE status=\'active\' ORDER BY code').bind().all();
@@ -422,7 +422,7 @@ export async function handleAdminV2(request, env, url) {
     if(!fund) throw err(404,'FUND_NOT_FOUND','صندوق پیدا نشد');
     const rate=await env.DB_V2.prepare('SELECT id,amount_per_unit FROM fund_rates WHERE fund_id=? AND valid_from<=? AND (valid_to IS NULL OR valid_to>?) ORDER BY valid_from DESC LIMIT 1').bind(fund.id,start,start).first();
     if(!rate) throw err(409,'FUND_RATE_NOT_FOUND','برای ماه انتخاب‌شده نرخ معتبری ثبت نشده است');
-    const eligible=await env.DB_V2.prepare('SELECT u.id AS unit_id,u.code,m.user_id FROM units u JOIN unit_memberships m ON m.unit_id=u.id AND m.relation=? AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>?) WHERE u.status=\'active\' ORDER BY u.code').bind(fund.liable_relation,startAt,endExclusiveAt).all();
+    const eligible=await env.DB_V2.prepare('SELECT u.id AS unit_id,u.code,m.user_id FROM units u JOIN unit_memberships m ON m.unit_id=u.id AND m.relation=? AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>=?) WHERE u.status=\'active\' ORDER BY u.code').bind(fund.liable_relation,startAt,endExclusiveAt).all();
     const existing=await env.DB_V2.prepare('SELECT unit_id FROM charges WHERE fund_id=? AND period=?').bind(fund.id,period).all();
     const ids=new Set((existing.results||[]).map(x=>x.unit_id)), toIssue=(eligible.results||[]).filter(x=>!ids.has(x.unit_id));
     if(!toIssue.length) return reply({ok:true,created:0,skippedAlreadyIssued:ids.size,period,fundCode,totalAmount:0});
@@ -451,7 +451,7 @@ export async function handleAdminV2(request, env, url) {
     const fund=await env.DB_V2.prepare("SELECT id,liable_relation FROM funds WHERE code=? AND is_active=1").bind(fundCode).first();
     if(!fund)throw err(404,'FUND_NOT_FOUND','صندوق پیدا نشد');
     const now=new Date().toISOString().replace(/\.\d{3}Z$/,'Z');
-    const units=await env.DB_V2.prepare("SELECT u.id,u.code,u.area_sqm,m.user_id FROM units u JOIN unit_memberships m ON m.unit_id=u.id AND m.relation=? AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>?) WHERE u.status='active' ORDER BY u.code").bind(fund.liable_relation,now,now).all();
+    const units=await env.DB_V2.prepare("SELECT u.id,u.code,u.area_sqm,m.user_id FROM units u JOIN unit_memberships m ON m.unit_id=u.id AND m.relation=? AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>=?) WHERE u.status='active' ORDER BY u.code").bind(fund.liable_relation,now,now).all();
     const eligible=units.results||[];
     if(!eligible.length)throw err(409,'NO_ELIGIBLE_UNITS','واحد واجد شرایط برای تقسیم هزینه وجود ندارد');
     let weights=eligible.map(x=>1);
@@ -865,7 +865,7 @@ export async function handleAdminV2(request, env, url) {
       JOIN funds f ON f.id=p.fund_id
       JOIN users usr ON usr.id=p.payer_user_id
       JOIN unit_memberships m ON m.user_id=p.payer_user_id AND m.unit_id=p.unit_id
-        AND m.valid_from<=p.paid_at AND (m.valid_to IS NULL OR m.valid_to>p.paid_at)
+        AND m.valid_from<=p.paid_at AND (m.valid_to IS NULL OR m.valid_to>=p.paid_at)
       JOIN units u ON u.id=p.unit_id
       LEFT JOIN (
         SELECT payment_id,SUM(amount) AS allocated FROM (
