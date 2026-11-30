@@ -7,6 +7,8 @@ on:
     paths:
       - 'Nika-main/src/auth-v2.js'
       - 'Nika-main/tests/auth-v2.test.mjs'
+      - 'Nika-main/tests/auth-v2-d1.integration.test.mjs'
+      - 'Nika-main/tests/d1-shim.mjs'
       - 'Nika-main/package.json'
       - '.github/workflows/auth-v2-tests.yml'
   pull_request:
@@ -28,4 +30,4 @@ jobs:
           node-version: 22
       - name: Run isolated v2 authentication tests
         working-directory: Nika-main
-        run: node --no-warnings --test tests/auth-v2.test.mjs
+        run: node --no-warnings --experimental-sqlite --test tests/auth-v2.test.mjs tests/auth-v2-d1.integration.test.mjs
