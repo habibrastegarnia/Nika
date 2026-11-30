@@ -63,3 +63,52 @@ export async function authenticateV2(db, rawToken, nowSeconds = Math.floor(Date.
   if (!user) return null;
   return { ...user, session_id: session.id, session_expires_at: session.expires_at };
 }
+
+const PBKDF2_MIN_ITERATIONS = 100000;
+// Cloudflare Workers currently rejects PBKDF2 requests above 100,000 iterations.
+const PBKDF2_WORKERS_MAX_ITERATIONS = 100000;
+
+function encodeBase64Url(buffer) {
+  let binary = '';
+  for (const byte of new Uint8Array(buffer)) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+export async function derivePasswordHashV2(password, salt, iterations) {
+  if (typeof password !== 'string' || password.length < 1 || password.length > 128) {
+    throw new TypeError('INVALID_PASSWORD');
+  }
+  if (typeof salt !== 'string' || salt.length < 16 || salt.length > 256) {
+    throw new TypeError('INVALID_PASSWORD_SALT');
+  }
+  if (!Number.isSafeInteger(iterations) ||
+      iterations < PBKDF2_MIN_ITERATIONS ||
+      iterations > PBKDF2_WORKERS_MAX_ITERATIONS) {
+    throw new RangeError('PASSWORD_ITERATIONS_UNSUPPORTED');
+  }
+  const key = await crypto.subtle.importKey(
+    'raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']
+  );
+  const bits = await crypto.subtle.deriveBits({
+    name: 'PBKDF2',
+    salt: new TextEncoder().encode(salt),
+    iterations,
+    hash: 'SHA-256'
+  }, key, 256);
+  return encodeBase64Url(bits);
+}
+
+export async function verifyPasswordV2(db, userId, password) {
+  if (typeof password !== 'string' || password.length < 1 || password.length > 128) return false;
+  const row = await db.prepare(
+    'SELECT password_hash,password_salt,password_iterations FROM users WHERE id=? AND status=\'active\''
+  ).bind(userId).first();
+  if (!row) return false;
+  const candidate = await derivePasswordHashV2(password, row.password_salt, row.password_iterations);
+  if (candidate.length !== row.password_hash.length) return false;
+  let difference = 0;
+  for (let i = 0; i < candidate.length; i++) {
+    difference |= candidate.charCodeAt(i) ^ row.password_hash.charCodeAt(i);
+  }
+  return difference === 0;
+}
