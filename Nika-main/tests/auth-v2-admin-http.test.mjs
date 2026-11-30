@@ -435,3 +435,38 @@ test('v2 cash ledger unifies verified and rejected cash records with filters and
   await assert.rejects(()=>handleAdminV2(request('/api/v2/admin/cash-ledger',{cookie:finance}),{...env,DB_V2:null},url('/api/v2/admin/cash-ledger')),{status:503});
  }finally{DB_V2.raw.close();}
 });
+
+
+test('v2 unit financial accounts are restricted to finance roles and include historical member accounts',async()=>{
+ const DB_V2=createDB({migrationsDir:'migrations-v2'}),env={DB_V2,V2_BOOTSTRAP_TOKEN:secret};
+ try{
+  const boot='/api/v2/admin/bootstrap';
+  await handleAdminV2(request(boot,{method:'POST',bootstrap:true,body:{unitCode:'101',relation:'owner',fullName:'رئیس',mobile:'09120000001'}}),env,url(boot));
+  const lp='/api/v2/auth/login',sign=async(password,unit='101')=>{const r=await handleAuthV2(request(lp,{method:'POST',body:{username:unit,password}}),env,url(lp));return 'nika_v2_session='+r.headers.get('Set-Cookie').match(/nika_v2_session=([^;]+)/)[1];};
+  const chair=await sign('09120000001');
+  await handleAdminV2(request('/api/v2/admin/users/bulk',{method:'POST',cookie:chair,body:{members:[
+   {unitCode:'101',relation:'resident',fullName:'ساکن قدیم',mobile:'09120000002'},
+   {unitCode:'102',relation:'owner',fullName:'مدیر مالی',mobile:'09120000003'}
+  ]}}),env,url('/api/v2/admin/users/bulk'));
+  const financeId=(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000003'").bind().first()).id;
+  await handleAdminV2(request('/api/v2/admin/roles',{method:'POST',cookie:chair,body:{userId:financeId,roleCode:'finance_manager'}}),env,url('/api/v2/admin/roles'));
+  const finance=await sign('09120000003','102'),resident=await sign('09120000002');
+  const path='/api/v2/admin/financial-accounts?unitCode=101&relation=resident';
+  const first=await handleAdminV2(request(path,{cookie:chair}),env,new URL('https://preview.example'+path));
+  assert.equal(first.status,200);
+  assert.equal((await first.json()).accounts[0].fullName,'ساکن قدیم');
+  await assert.rejects(()=>handleAdminV2(request(path,{cookie:resident}),env,new URL('https://preview.example'+path)),{status:403});
+  const managerView=await handleAdminV2(request(path,{cookie:finance}),env,new URL('https://preview.example'+path));
+  assert.equal(managerView.status,200);
+  const formerId=(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000002'").bind().first()).id;
+  const replace='/api/v2/admin/members/replace';
+  await handleAdminV2(request(replace,{method:'POST',cookie:chair,body:{unitCode:'101',relation:'resident',fullName:'ساکن جدید',mobile:'09120000004',effectiveAt:new Date((now+60)*1000).toISOString().slice(0,19)+'Z'}}),env,url(replace));
+  const history=await handleAdminV2(request(path,{cookie:chair}),env,new URL('https://preview.example'+path));
+  const accounts=(await history.json()).accounts;
+  assert.equal(accounts.length,2);
+  assert.ok(accounts.some(x=>x.userId===formerId&&x.fullName==='ساکن قدیم'&&x.validTo));
+  assert.ok(accounts.some(x=>x.fullName==='ساکن جدید'&&x.validTo===null));
+  await assert.rejects(()=>handleAdminV2(request('/api/v2/admin/financial-accounts?unitCode=999&relation=resident',{cookie:chair}),env,url('/api/v2/admin/financial-accounts?unitCode=999&relation=resident')),{status:400});
+  await assert.rejects(()=>handleAdminV2(request('/api/v2/admin/financial-accounts?unitCode=101&relation=tenant',{cookie:chair}),env,url('/api/v2/admin/financial-accounts?unitCode=101&relation=tenant')),{status:400});
+ }finally{DB_V2.raw.close();}
+});
