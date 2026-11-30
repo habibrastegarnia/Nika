@@ -418,3 +418,86 @@ export async function replaceUnitMemberV2(db, {
     former_account_preserved: true
   };
 }
+
+
+// A signed-in member may update their own contact/profile details. Account IDs
+// are supplied from the verified session, never from an untrusted form field.
+export async function updateMyProfileV2(db, {
+  userId, fullName, phone = null, email = null,
+  nowSeconds = Math.floor(Date.now() / 1000)
+}) {
+  if (!Number.isSafeInteger(userId) || userId < 1 ||
+      typeof fullName !== 'string' || fullName.trim().length < 2 || fullName.trim().length > 120 ||
+      (phone !== null && (typeof phone !== 'string' || !/^\d{8,15}$/.test(phone))) ||
+      (email !== null && (typeof email !== 'string' || email.length > 254 ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) ||
+      !Number.isSafeInteger(nowSeconds)) {
+    throw new TypeError('INVALID_PROFILE_UPDATE');
+  }
+  const result = await db.prepare(`UPDATE users SET full_name=?,phone=?,email=?,updated_at=?
+    WHERE id=? AND status='active'`)
+    .bind(fullName.trim(), phone, email, ISO(nowSeconds), userId).run();
+  if (!result?.meta?.changes) throw new Error('ACTIVE_ACCOUNT_NOT_FOUND');
+  return { user_id: userId, full_name: fullName.trim(), phone, email, updated: true };
+}
+
+// Password changes are optional. A successful change invalidates every other
+// login session but keeps the current verified session alive.
+export async function changeMyPasswordV2(db, {
+  userId, currentPassword, newPassword,
+  currentSessionId = null,
+  nowSeconds = Math.floor(Date.now() / 1000)
+}) {
+  if (!Number.isSafeInteger(userId) || userId < 1 ||
+      typeof currentPassword !== 'string' || currentPassword.length < 1 || currentPassword.length > 128 ||
+      typeof newPassword !== 'string' || newPassword.length < 8 || newPassword.length > 128 ||
+      currentPassword === newPassword ||
+      (currentSessionId !== null && (!Number.isSafeInteger(currentSessionId) || currentSessionId < 1)) ||
+      !Number.isSafeInteger(nowSeconds)) {
+    throw new TypeError('INVALID_PASSWORD_CHANGE');
+  }
+  if (!await verifyPasswordV2(db, userId, currentPassword)) {
+    throw new Error('CURRENT_PASSWORD_INCORRECT');
+  }
+  const salt = randomHexV2(32);
+  const hash = await derivePasswordHashV2(newPassword, salt, PBKDF2_MIN_ITERATIONS);
+  const now = ISO(nowSeconds);
+  const statements = [
+    db.prepare(`UPDATE users SET password_hash=?,password_salt=?,password_iterations=?,
+      must_change_password=0,updated_at=? WHERE id=? AND status='active'`)
+      .bind(hash, salt, PBKDF2_MIN_ITERATIONS, now, userId),
+    db.prepare(`UPDATE sessions SET revoked_at=?
+      WHERE user_id=? AND revoked_at IS NULL AND (? IS NULL OR id<>?)`)
+      .bind(now, userId, currentSessionId, currentSessionId)
+  ];
+  const results = await db.batch(statements);
+  if (!results?.[0]?.meta?.changes) throw new Error('PASSWORD_CHANGE_NOT_COMPLETED');
+  return { user_id: userId, changed: true, other_sessions_revoked: true };
+}
+
+// Explicit sign-out: revoke only the session being used.
+export async function logoutV2(db, {
+  userId, sessionId, nowSeconds = Math.floor(Date.now() / 1000)
+}) {
+  if (!Number.isSafeInteger(userId) || userId < 1 ||
+      !Number.isSafeInteger(sessionId) || sessionId < 1 ||
+      !Number.isSafeInteger(nowSeconds)) throw new TypeError('INVALID_LOGOUT');
+  const result = await db.prepare(`UPDATE sessions SET revoked_at=?
+    WHERE id=? AND user_id=? AND revoked_at IS NULL`)
+    .bind(ISO(nowSeconds), sessionId, userId).run();
+  if (!result?.meta?.changes) throw new Error('ACTIVE_SESSION_NOT_FOUND');
+  return { logged_out: true, session_id: sessionId };
+}
+
+// Revoke every active login session for a member, including the current one.
+export async function logoutAllSessionsV2(db, {
+  userId, nowSeconds = Math.floor(Date.now() / 1000)
+}) {
+  if (!Number.isSafeInteger(userId) || userId < 1 || !Number.isSafeInteger(nowSeconds)) {
+    throw new TypeError('INVALID_SESSION_REVOCATION');
+  }
+  const result = await db.prepare(`UPDATE sessions SET revoked_at=?
+    WHERE user_id=? AND revoked_at IS NULL`)
+    .bind(ISO(nowSeconds), userId).run();
+  return { user_id: userId, revoked_sessions: result?.meta?.changes || 0 };
+}
