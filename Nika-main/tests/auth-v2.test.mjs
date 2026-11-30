@@ -356,6 +356,7 @@ test('member replacement is chair-authorized, closes old membership and preserve
   let chairChecks = 0;
   const db = {
     prepare(sql) { return { bind(...args) { return {
+      sql, args,
       async first() {
         calls.push({ sql, args, kind: 'first' });
         if (sql.includes('FROM chair_tenures')) return ++chairChecks === 1 ? { id: 2 } : null;
