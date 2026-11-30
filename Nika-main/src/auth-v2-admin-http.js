@@ -1,0 +1,149 @@
+// Isolated v2 building administration endpoints. All operations use DB_V2 only.
+import {
+  authenticateV2, bootstrapInitialChairV2, provisionBuildingMembersV2,
+  assignManagementRoleV2, revokeManagementRoleV2, transferChairV2,
+  replaceUnitMemberV2
+} from './auth-v2.js';
+import { err, normDigits, normPhone, readJson, reply } from './lib.js';
+
+const COOKIE = 'nika_v2_session';
+function cookieValue(request) {
+  const header = request.headers.get('Cookie') || '';
+  for (const part of header.split(';')) {
+    const index = part.indexOf('=');
+    if (index >= 0 && part.slice(0, index).trim() === COOKIE) return part.slice(index + 1).trim();
+  }
+  return '';
+}
+function safeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+function mapError(error) {
+  const code = error?.message || '';
+  const map = {
+    INVALID_INITIAL_CHAIR: [400, 'INVALID_INPUT', 'اطلاعات رئیس اولیه معتبر نیست'],
+    INITIAL_CHAIR_BOOTSTRAP_NOT_COMPLETED: [409, 'BOOTSTRAP_NOT_COMPLETED', 'راه‌اندازی اولیه انجام نشد؛ وضعیت ثبت اطلاعات را بررسی کنید'],
+    UNIT_NOT_FOUND: [404, 'UNIT_NOT_FOUND', 'واحد انتخاب‌شده پیدا نشد'],
+    INVALID_BUILDING_ENROLLMENT: [400, 'INVALID_INPUT', 'فهرست کاربران معتبر نیست'],
+    INVALID_BUILDING_MEMBER: [400, 'INVALID_MEMBER', 'اطلاعات یکی از کاربران معتبر نیست'],
+    DUPLICATE_UNIT_RELATION: [400, 'DUPLICATE_MEMBER', 'برای یک واحد، نوع عضویت تکراری ارسال شده است'],
+    CURRENT_UNIT_MEMBER_EXISTS: [409, 'MEMBER_EXISTS', 'برای این واحد و نوع عضویت، کاربر فعال وجود دارد'],
+    BUILDING_ENROLLMENT_NOT_COMPLETED: [409, 'ENROLLMENT_NOT_COMPLETED', 'ثبت گروهی کامل نشد'],
+    CHAIR_AUTH_REQUIRED: [403, 'CHAIR_REQUIRED', 'فقط رئیس فعلی هیئت‌مدیره مجاز است'],
+    INVALID_MANAGEMENT_ROLE_CHANGE: [400, 'INVALID_ROLE', 'نقش انتخاب‌شده معتبر نیست'],
+    TARGET_USER_NOT_ACTIVE: [404, 'USER_NOT_FOUND', 'کاربر فعال پیدا نشد'],
+    TARGET_HAS_NO_CURRENT_UNIT: [400, 'MEMBER_REQUIRED', 'کاربر باید مالک یا ساکن فعلی یک واحد باشد'],
+    MANAGEMENT_ROLE_NOT_ASSIGNABLE: [400, 'ROLE_NOT_ASSIGNABLE', 'این نقش قابل واگذاری نیست'],
+    ROLE_ALREADY_ASSIGNED: [409, 'ROLE_ALREADY_ASSIGNED', 'این نقش قبلاً به کاربر واگذار شده است'],
+    ACTIVE_ROLE_NOT_FOUND: [404, 'ACTIVE_ROLE_NOT_FOUND', 'نقش فعال موردنظر پیدا نشد'],
+    INVALID_CHAIR_TRANSFER: [400, 'INVALID_TRANSFER', 'اطلاعات انتقال ریاست معتبر نیست'],
+    CHAIR_TRANSFER_NOT_COMPLETED: [409, 'TRANSFER_NOT_COMPLETED', 'انتقال ریاست انجام نشد؛ شرایط انتقال را بررسی کنید'],
+    INVALID_UNIT_MEMBER_REPLACEMENT: [400, 'INVALID_REPLACEMENT', 'اطلاعات جایگزینی کاربر معتبر نیست'],
+    CURRENT_UNIT_MEMBER_NOT_FOUND: [404, 'MEMBER_NOT_FOUND', 'عضویت فعلی پیدا نشد'],
+    CHAIR_SUCCESSION_REQUIRED: [409, 'CHAIR_SUCCESSION_REQUIRED', 'ابتدا باید ریاست به فرد دیگری منتقل شود'],
+    UNIT_MEMBER_REPLACEMENT_NOT_COMPLETED: [409, 'REPLACEMENT_NOT_COMPLETED', 'جایگزینی کاربر کامل نشد']
+  };
+  const entry = map[code];
+  if (entry) throw err(entry[0], entry[1], entry[2]);
+  throw error;
+}
+function normalizeMember(member) {
+  if (!member || typeof member !== 'object') throw err(400, 'INVALID_MEMBER', 'اطلاعات کاربر معتبر نیست');
+  const rawMobile = typeof member.mobile === 'string' ? normDigits(member.mobile) : '';
+  const mobile = normPhone(rawMobile);
+  if (!mobile) throw err(400, 'INVALID_PHONE', 'شماره موبایل معتبر نیست');
+  return {
+    unitCode: typeof member.unitCode === 'string' ? normDigits(member.unitCode) : '',
+    relation: member.relation,
+    fullName: typeof member.fullName === 'string' ? member.fullName.trim() : '',
+    mobile
+  };
+}
+
+export async function handleAdminV2(request, env, url) {
+  if (!url.pathname.startsWith('/api/v2/admin/')) return null;
+  if (!env.DB_V2) throw err(503, 'V2_DATABASE_NOT_CONFIGURED', 'پایگاه داده مستقل نسخه آزمایشی هنوز متصل نشده است');
+  if (!['GET', 'HEAD'].includes(request.method)) {
+    if (request.headers.get('Origin') !== url.origin || request.headers.get('X-Nika-Client') !== '1') {
+      throw err(403, 'BAD_ORIGIN', 'درخواست نامعتبر است');
+    }
+  }
+
+  if (request.method === 'POST' && url.pathname === '/api/v2/admin/bootstrap') {
+    const secret = request.headers.get('X-Nika-Bootstrap') || '';
+    if (!env.V2_BOOTSTRAP_TOKEN || !safeEqual(secret, env.V2_BOOTSTRAP_TOKEN)) {
+      throw err(403, 'BOOTSTRAP_FORBIDDEN', 'کلید راه‌اندازی اولیه معتبر نیست');
+    }
+    const body = await readJson(request, 8192);
+    try {
+      const result = await bootstrapInitialChairV2(env.DB_V2, {
+        bootstrapToken: secret,
+        unitCode: typeof body.unitCode === 'string' ? normDigits(body.unitCode) : '',
+        relation: body.relation,
+        fullName: body.fullName,
+        mobile: typeof body.mobile === 'string' ? normPhone(normDigits(body.mobile)) : null
+      });
+      return reply({ ok: true, completed: true, user: result.user });
+    } catch (error) { mapError(error); }
+  }
+
+  const user = await authenticateV2(env.DB_V2, cookieValue(request));
+  if (!user) throw err(401, 'UNAUTHENTICATED', 'لطفاً وارد شوید');
+
+  if (request.method === 'POST' && url.pathname === '/api/v2/admin/users/bulk') {
+    const body = await readJson(request, 65536);
+    if (!Array.isArray(body.members)) throw err(400, 'INVALID_INPUT', 'فهرست کاربران ارسال نشده است');
+    const members = body.members.map(normalizeMember);
+    try {
+      const result = await provisionBuildingMembersV2(env.DB_V2, { actorUserId: user.id, members });
+      return reply({ ok: true, result }, 201);
+    } catch (error) { mapError(error); }
+  }
+
+  if (request.method === 'POST' && url.pathname === '/api/v2/admin/roles') {
+    const body = await readJson(request, 4096);
+    try {
+      const result = await assignManagementRoleV2(env.DB_V2, {
+        actorUserId: user.id, targetUserId: Number(body.userId), roleCode: body.roleCode
+      });
+      return reply({ ok: true, result }, 201);
+    } catch (error) { mapError(error); }
+  }
+
+  if (request.method === 'DELETE' && url.pathname === '/api/v2/admin/roles') {
+    const body = await readJson(request, 4096);
+    try {
+      const result = await revokeManagementRoleV2(env.DB_V2, {
+        actorUserId: user.id, targetUserId: Number(body.userId), roleCode: body.roleCode
+      });
+      return reply({ ok: true, result });
+    } catch (error) { mapError(error); }
+  }
+
+  if (request.method === 'POST' && url.pathname === '/api/v2/admin/chair/transfer') {
+    const body = await readJson(request, 4096);
+    try {
+      const result = await transferChairV2(env.DB_V2, {
+        actorUserId: user.id, successorUserId: Number(body.successorUserId)
+      });
+      return reply({ ok: true, result });
+    } catch (error) { mapError(error); }
+  }
+
+  if (request.method === 'POST' && url.pathname === '/api/v2/admin/members/replace') {
+    const body = await readJson(request, 8192);
+    const member = normalizeMember(body);
+    try {
+      const result = await replaceUnitMemberV2(env.DB_V2, {
+        actorUserId: user.id, ...member,
+        effectiveAt: body.effectiveAt
+      });
+      return reply({ ok: true, result }, 201);
+    } catch (error) { mapError(error); }
+  }
+
+  throw err(404, 'NOT_FOUND', 'مسیر پیدا نشد');
+}
