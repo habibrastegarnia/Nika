@@ -1,4 +1,5 @@
 -- Migration 0012: editable building profile and unit attributes.
+-- Keep this migration in the isolated v2 sequence; never run it against legacy D1.
 -- The canonical 32 units are seeded by 0003; this adds only building metadata.
 CREATE TABLE building_settings (
   id INTEGER PRIMARY KEY CHECK (id=1),
