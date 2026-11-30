@@ -289,6 +289,12 @@ test('v2 payments require independent verification and allocate only to payer li
   const resident=await sign('09120000002'),pay='/api/v2/payments';
   const recorded=await handleAdminV2(request(pay,{method:'POST',cookie:resident,body:{fundCode:'monthly',amount:1500,method:'transfer'}}),env,url(pay));
   assert.equal(recorded.status,201);const id=(await recorded.json()).payment.id;
+  const residentIdForOtherUnit=(await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000002'").bind().first()).id;
+  const otherUnitId=(await DB_V2.prepare("SELECT id FROM units WHERE code='102'").bind().first()).id;
+  const monthlyFundId=(await DB_V2.prepare("SELECT id FROM funds WHERE code='monthly'").bind().first()).id;
+  await DB_V2.prepare("INSERT INTO unit_memberships(unit_id,user_id,relation,valid_from,created_at) VALUES(?,?,'resident','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')").bind(otherUnitId,residentIdForOtherUnit).run();
+  const otherCharge=(await DB_V2.prepare("INSERT INTO charges(fund_id,unit_id,period,base_amount,issued_by,issued_at) VALUES(?,?,'2026-12',500,?,'2026-12-01T00:00:00Z')").bind(monthlyFundId,otherUnitId,chairUserIdForIsolation).run()).meta.last_row_id;
+  await DB_V2.prepare("INSERT INTO charge_liabilities(charge_id,user_id,amount,period_start,period_end,created_at) VALUES(?,?,500,'2026-12-01','2026-12-31','2026-12-01T00:00:00Z')").bind(otherCharge,residentIdForOtherUnit).run();
   const verify='/api/v2/admin/payments/'+id+'/verify';
   await assert.rejects(()=>handleAdminV2(request(verify,{method:'POST',cookie:resident,body:{}}),env,url(verify)),{status:403});
   const list=await handleAdminV2(request('/api/v2/admin/payments',{cookie:chair}),env,url('/api/v2/admin/payments'));

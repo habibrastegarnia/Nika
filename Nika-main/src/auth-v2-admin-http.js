@@ -180,14 +180,14 @@ export async function handleAdminV2(request, env, url) {
   const verify=url.pathname.match(/^\/api\/v2\/admin\/payments\/(\d+)\/verify$/);
   if(request.method==='POST'&&verify){
     if(!(user.roles||[]).some(x=>['chair','finance_manager'].includes(x))) throw err(403,'FINANCE_ROLE_REQUIRED','دسترسی مدیر مالی یا رئیس لازم است');
-    const id=Number(verify[1]), payment=await env.DB_V2.prepare("SELECT id,fund_id,payer_user_id,amount,status,recorded_by FROM payments WHERE id=?").bind(id).first();
+    const id=Number(verify[1]), payment=await env.DB_V2.prepare("SELECT id,fund_id,payer_user_id,unit_id,amount,status,recorded_by FROM payments WHERE id=?").bind(id).first();
     if(!payment) throw err(404,'PAYMENT_NOT_FOUND','پرداخت پیدا نشد');
     if(payment.status!=='recorded') throw err(409,'PAYMENT_ALREADY_REVIEWED','پرداخت قبلاً بررسی شده است');
     if(payment.recorded_by===user.id) throw err(403,'SELF_APPROVAL_FORBIDDEN','ثبت‌کننده نمی‌تواند پرداخت خودش را تأیید کند');
-    const liabilities=await env.DB_V2.prepare("SELECT l.id,l.amount-COALESCE((SELECT SUM(a.amount) FROM payment_allocations a WHERE a.liability_id=l.id),0) AS outstanding FROM charge_liabilities l JOIN charges c ON c.id=l.charge_id WHERE l.user_id=? AND c.fund_id=? AND l.amount>COALESCE((SELECT SUM(a.amount) FROM payment_allocations a WHERE a.liability_id=l.id),0) ORDER BY c.period,l.id").bind(payment.payer_user_id,payment.fund_id).all();
+    const liabilities=await env.DB_V2.prepare("SELECT l.id,l.amount-COALESCE((SELECT SUM(a.amount) FROM payment_allocations a WHERE a.liability_id=l.id),0) AS outstanding FROM charge_liabilities l JOIN charges c ON c.id=l.charge_id WHERE l.user_id=? AND c.fund_id=? AND c.unit_id=? AND l.amount>COALESCE((SELECT SUM(a.amount) FROM payment_allocations a WHERE a.liability_id=l.id),0) ORDER BY c.period,l.id").bind(payment.payer_user_id,payment.fund_id,payment.unit_id).all();
     let remaining=payment.amount;const allocations=[];
     for(const l of liabilities.results||[]){if(remaining<=0)break;const amount=Math.min(remaining,l.outstanding);if(amount>0){allocations.push({id:l.id,amount});remaining-=amount;}}
-    const expenseLiabilities=await env.DB_V2.prepare("SELECT l.id,l.amount-COALESCE((SELECT SUM(a.amount) FROM expense_payment_allocations a WHERE a.expense_liability_id=l.id),0) AS outstanding FROM expense_liabilities l WHERE l.user_id=? AND l.fund_id=? AND l.amount>COALESCE((SELECT SUM(a.amount) FROM expense_payment_allocations a WHERE a.expense_liability_id=l.id),0) ORDER BY l.id").bind(payment.payer_user_id,payment.fund_id).all();
+    const expenseLiabilities=await env.DB_V2.prepare("SELECT l.id,l.amount-COALESCE((SELECT SUM(a.amount) FROM expense_payment_allocations a WHERE a.expense_liability_id=l.id),0) AS outstanding FROM expense_liabilities l JOIN expense_shares s ON s.id=l.expense_share_id WHERE l.user_id=? AND l.fund_id=? AND s.unit_id=? AND l.amount>COALESCE((SELECT SUM(a.amount) FROM expense_payment_allocations a WHERE a.expense_liability_id=l.id),0) ORDER BY l.id").bind(payment.payer_user_id,payment.fund_id,payment.unit_id).all();
     const expenseAllocations=[];
     for(const l of expenseLiabilities.results||[]){if(remaining<=0)break;const amount=Math.min(remaining,l.outstanding);if(amount>0){expenseAllocations.push({id:l.id,amount});remaining-=amount;}}
     const now=new Date().toISOString().replace(/\.\d{3}Z$/,'Z'), statements=[];
