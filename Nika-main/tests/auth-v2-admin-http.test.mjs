@@ -614,6 +614,9 @@ test('v2 resident requests, private messages, moderated noticeboard, rules and r
   // Replacing a resident must preserve their private messages on the former
   // account and must not allow management to start new conversations with it.
   const replacePath='/api/v2/admin/members/replace';
+  // Ensure the replacement timestamp is strictly later than the membership's
+  // creation timestamp, as required by the membership interval constraint.
+  await new Promise(resolve=>setTimeout(resolve,1100));
   await handleAdminV2(request(replacePath,{method:'POST',cookie:chair,body:{
     unitCode:'101',relation:'resident',fullName:'ساکن جایگزین',mobile:'09120000008',
     effectiveAt:new Date((Math.floor(Date.now()/1000))*1000).toISOString().slice(0,19)+'Z'
