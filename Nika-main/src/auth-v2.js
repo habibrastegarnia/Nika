@@ -130,7 +130,7 @@ export async function loginV2(db, username, password, {
   nowSeconds = Math.floor(Date.now() / 1000),
   sessionTtlSeconds = 30 * 24 * 60 * 60
 } = {}) {
-  if (typeof username !== 'string' || !/^\\d{1,8}$/.test(username) ||
+  if (typeof username !== 'string' || !/^\d{1,8}$/.test(username) ||
       typeof password !== 'string' || password.length < 1 || password.length > 128 ||
       !Number.isSafeInteger(nowSeconds) || !Number.isSafeInteger(sessionTtlSeconds) ||
       sessionTtlSeconds < 60 || sessionTtlSeconds > 90 * 24 * 60 * 60) return null;
