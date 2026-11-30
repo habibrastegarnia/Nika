@@ -1,0 +1,24 @@
+name: Isolated v2 SQLite schema tests
+
+on:
+  push:
+    branches:
+      - staging/isolated-d1-preview-clean
+    paths:
+      - "Nika-main/migrations-v2/**"
+      - "Nika-main/tests/schema_v2_test.py"
+      - ".github/workflows/schema-v2-sqlite.yml"
+  workflow_dispatch:
+
+jobs:
+  sqlite-schema:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run isolated SQLite migration tests
+        working-directory: Nika-main
+        run: python tests/schema_v2_test.py
