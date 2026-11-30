@@ -282,5 +282,15 @@ test('v2 expenses split equally, require independent chair approval, and create 
   const rows=await DB_V2.prepare("SELECT l.amount,u.code FROM expense_liabilities l JOIN expense_shares s ON s.id=l.expense_share_id JOIN units u ON u.id=s.unit_id WHERE l.expense_id=? ORDER BY u.code").bind(id).all();
   assert.equal(rows.results.reduce((s,x)=>s+x.amount,0),1001);assert.equal(rows.results.length,2);
   const led=await DB_V2.prepare("SELECT COUNT(*) AS n FROM ledger_entries WHERE ref_type='expense_share' AND memo='سهم هزینه: تعمیر پمپ'").bind().first();assert.equal(led.n,2);
+  const resident=await sign('09120000002'),pay='/api/v2/payments';
+  const recorded=await handleAdminV2(request(pay,{method:'POST',cookie:resident,body:{fundCode:'monthly',amount:501,method:'transfer'}}),env,url(pay));
+  const paymentId=(await recorded.json()).payment.id,verify='/api/v2/admin/payments/'+paymentId+'/verify';
+  const verified=await handleAdminV2(request(verify,{method:'POST',cookie:chair,body:{}}),env,url(verify));
+  assert.equal((await verified.json()).allocatedAmount,501);
+  const allocation=await DB_V2.prepare("SELECT SUM(amount) AS n FROM expense_payment_allocations WHERE payment_id=?").bind(paymentId).first();
+  assert.equal(allocation.n,501);
+  const summary=await handleAdminV2(request('/api/v2/payments/me',{cookie:resident}),env,url('/api/v2/payments/me'));
+  const balances=(await summary.json()).balances;
+  assert.ok(balances.some(x=>x.fund_code==='monthly'&&x.billed===501&&x.allocated===501));
  }finally{DB_V2.raw.close();}
 });
