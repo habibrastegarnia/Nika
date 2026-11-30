@@ -61,3 +61,14 @@ test('v2 preview exposes chair transfer and member replacement controls', () => 
   assert.match(js, /former_account_preserved/);
   assert.match(js, /includes\('chair'\)/);
 });
+
+
+test('v2 preview exposes separate monthly and ownership fund rate controls', () => {
+  assert.match(html, /v2FinancePanel/);
+  assert.match(html, /v2MonthlyRate/);
+  assert.match(html, /v2OwnerRate/);
+  assert.match(js, /finance-settings/);
+  assert.match(js, /saveFundRate\('monthly'\)/);
+  assert.match(js, /saveFundRate\('owner'\)/);
+  assert.match(js, /loadFinanceSettings/);
+});
