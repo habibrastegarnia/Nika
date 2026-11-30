@@ -16,10 +16,11 @@ These migrations define a fresh, isolated v2 schema. They are not an upgrade pat
 10. `0010_audit_backup.sql` — append-only audit log and backup run records
 11. `0011_operational_workflows.sql` — login throttling, official calendar cache, building events, manager delegation, expense request review history/files, rules and board resolutions
 12. `0012_building_settings.sql` — editable building profile; canonical 32 units remain seeded by migration 0003
+13. `0013_expense_liabilities.sql` — person-specific approved expense liabilities and payment allocations
 
 ## Isolation rules
 
-- Apply migrations 0001–0012 only to a newly provisioned, dedicated v2 staging D1 database.
+- Apply migrations 0001–0013 only to a newly provisioned, dedicated v2 staging D1 database.
 - Never apply them to `nika-db` (production) or `nika-staging` (the pre-existing legacy preview database).
 - The repository already has a Cloudflare Preview Worker and the legacy `nika-staging` database. The Preview was previously deployed and its 19 legacy migrations were applied there. That does **not** mean the v2 schema has been installed.
 - The production deployment workflow is restricted to the `main` branch. Staging pushes do not deploy production.
@@ -111,3 +112,6 @@ The legacy application uses `Nika-main/migrations`. The fresh v2 schema lives in
 - Approval creates person-specific expense liabilities and append-only debit ledger entries. Equal/area/headcount shares are rounded deterministically so shares sum exactly to the expense total.
 - Area allocation requires a recorded area for every eligible unit. Headcount currently counts one liable membership per eligible unit, matching the current one-owner/one-resident model.
 - Rejection requires a reason. All operations use DB_V2 only; no Cloudflare D1 or deployment action is part of this change.
+
+
+- Migration 0013 adds separate expense-liability payment allocations so verified payments can settle both issued charges and approved expense shares without mixing their source records.
