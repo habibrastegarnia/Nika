@@ -77,6 +77,37 @@ test('v2 admin bootstrap creates first chair atomically; bulk enrollment and rol
     assert.equal(directoryBody.users.length, 4);
     assert.ok(directoryBody.users.some(x => x.id === target.id && x.roles.includes('finance_manager')));
 
+    // Exercise chair succession through the HTTP route, then replace a different
+    // current member and verify the former account and membership history remain.
+    const successor = await DB_V2.prepare("SELECT id FROM users WHERE phone=?").bind('09120000003').first();
+    const transferPath = '/api/v2/admin/chair/transfer';
+    const transfer = await handleAdminV2(request(transferPath, {
+      method: 'POST', cookie, body: { successorUserId: successor.id }
+    }), env, url(transferPath));
+    assert.equal(transfer.status, 200);
+    assert.equal((await transfer.json()).result.to_user_id, successor.id);
+
+    const newChairLogin = await handleAuthV2(request(loginPath, {
+      method: 'POST', body: { username: '102', password: '09120000003' }
+    }), env, url(loginPath));
+    const newChairToken = newChairLogin.headers.get('Set-Cookie').match(/nika_v2_session=([^;]+)/)[1];
+    const newChairCookie = 'nika_v2_session=' + newChairToken;
+    const formerResident = await DB_V2.prepare("SELECT id FROM users WHERE phone=?").bind('09120000004').first();
+    const replacePath = '/api/v2/admin/members/replace';
+    const replace = await handleAdminV2(request(replacePath, {
+      method: 'POST', cookie: newChairCookie,
+      body: { unitCode: '102', relation: 'resident', fullName: 'ساکن جایگزین', mobile: '09120000005',
+        effectiveAt: new Date((now + 60) * 1000).toISOString().replace(/\\.\\d{3}Z$/, 'Z') }
+    }), env, url(replacePath));
+    assert.equal(replace.status, 201);
+    assert.equal((await replace.json()).result.former_account_preserved, true);
+    const formerMembership = await DB_V2.prepare(
+      "SELECT valid_to FROM unit_memberships WHERE user_id=? AND relation='resident'"
+    ).bind(formerResident.id).first();
+    assert.ok(formerMembership.valid_to);
+    const replacement = await DB_V2.prepare("SELECT id FROM users WHERE phone=?").bind('09120000005').first();
+    assert.ok(replacement);
+
   } finally { DB_V2.raw.close(); }
 });
 
