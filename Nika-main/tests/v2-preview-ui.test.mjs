@@ -77,3 +77,5 @@ test('v2 preview includes monthly and ownership charge issuance controls',()=>{
  assert.match(html,/v2ChargePanel/);assert.match(html,/v2ChargeFund/);assert.match(html,/v2ChargePeriod/);
  assert.match(js,/charges\/preview/);assert.match(js,/charges\/issue/);assert.match(js,/currentChargePreview/);
 });
+
+test('v2 preview includes personal payment and finance review controls',()=>{assert.match(html,/v2PaymentsPanel/);assert.match(html,/v2PaymentReviewPanel/);assert.match(js,/\/api\/v2\/payments/);assert.match(js,/loadPendingPayments/);});
