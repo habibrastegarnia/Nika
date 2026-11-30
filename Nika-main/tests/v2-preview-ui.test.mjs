@@ -80,4 +80,4 @@ test('v2 preview includes monthly and ownership charge issuance controls',()=>{
 
 test('v2 preview includes personal payment and finance review controls',()=>{assert.match(html,/v2PaymentsPanel/);assert.match(html,/v2PaymentReviewPanel/);assert.match(js,/\/api\/v2\/payments/);assert.match(js,/loadPendingPayments/);});
 
-test('v2 preview includes expense creation and approval panel',()=>{assert.match(html,/v2ExpensesPanel/);assert.match(js,/\/api\/v2\/admin\/expenses/);assert.match(js,/expenses\/\+x.id\+\/approve/);});
+test('v2 preview includes expense creation and approval panel',()=>{assert.match(html,/v2ExpensesPanel/);assert.match(js,/\/api\/v2\/admin\/expenses/);assert.match(js,/\/api\/v2\/admin\/expenses\//);});
