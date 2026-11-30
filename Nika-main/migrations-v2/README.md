@@ -102,3 +102,12 @@ The legacy application uses `Nika-main/migrations`. The fresh v2 schema lives in
 - `POST /api/v2/admin/payments/{id}/verify` requires a reviewer other than the recorder. Verified payments are allocated oldest-liability-first to the same payer and fund. Excess remains as unallocated credit. A credit ledger entry is appended for the full verified amount.
 - `POST /api/v2/admin/payments/{id}/reject` rejects a pending payment with a required reason. Recorded/rejected payments do not create ledger credits.
 - All routes use `DB_V2` only. No Cloudflare D1 operation is performed by these code changes.
+
+
+## Building expenses
+
+- Finance managers and the chair can record an expense against the monthly or ownership fund, using equal, area, headcount or custom allocation (custom allocation is available through the API).
+- A recorded expense remains pending; only the chair can approve it, and the creator cannot approve their own expense.
+- Approval creates person-specific expense liabilities and append-only debit ledger entries. Equal/area/headcount shares are rounded deterministically so shares sum exactly to the expense total.
+- Area allocation requires a recorded area for every eligible unit. Headcount currently counts one liable membership per eligible unit, matching the current one-owner/one-resident model.
+- Rejection requires a reason. All operations use DB_V2 only; no Cloudflare D1 or deployment action is part of this change.
