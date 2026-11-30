@@ -653,7 +653,7 @@ async function loadMessageRecipients(){
  const select=$('v2MessageRecipient');if(!select)return;select.replaceChildren();
  try{
   const data=await request('/api/v2/message-recipients');
-  (data.recipients||[]).forEach(x=>{const option=document.createElement('option');option.value=x.id;option.textContent=x.full_name+' — '+({chair:'رئیس هیئت‌مدیره',board_member:'عضو هیئت‌مدیره',exec_manager:'مدیر اجرایی',finance_manager:'مدیر مالی'}[x.role_code]||'مدیر');select.append(option);});
+  (data.recipients||[]).forEach(x=>{const option=document.createElement('option');option.value=x.id;option.textContent=x.full_name+' — '+(x.role_code==='resident'?'واحد '+(x.unit_code||'')+' (مالک/ساکن)':({chair:'رئیس هیئت‌مدیره',board_member:'عضو هیئت‌مدیره',exec_manager:'مدیر اجرایی',finance_manager:'مدیر مالی'}[x.role_code]||'مدیر'));select.append(option);});
   if(!select.options.length){const option=document.createElement('option');option.value='';option.textContent='مدیر فعالی برای دریافت پیام ثبت نشده است';select.append(option);}
  }catch(e){const option=document.createElement('option');option.value='';option.textContent=e.message;select.append(option);}
 }
