@@ -201,3 +201,33 @@ test('v2 finance rates are chair-managed, isolated, and preserve previous effect
     assert.equal((await ownerRate.json()).rates[0].amount_per_unit,10000000);
   } finally { DB_V2.raw.close(); }
 });
+
+test('v2 charge issuance creates person-specific liabilities and ledger debits once per month',async()=>{
+ const DB_V2=createDB({migrationsDir:'migrations-v2'}),env={DB_V2,V2_BOOTSTRAP_TOKEN:secret};
+ try{
+  const boot='/api/v2/admin/bootstrap';
+  await handleAdminV2(request(boot,{method:'POST',bootstrap:true,body:{unitCode:'101',relation:'owner',fullName:'رئیس',mobile:'09120000001'}}),env,url(boot));
+  const lp='/api/v2/auth/login',login=await handleAuthV2(request(lp,{method:'POST',body:{username:'101',password:'09120000001'}}),env,url(lp));
+  const cookie='nika_v2_session='+login.headers.get('Set-Cookie').match(/nika_v2_session=([^;]+)/)[1];
+  const bulk='/api/v2/admin/users/bulk';
+  await handleAdminV2(request(bulk,{method:'POST',cookie,body:{members:[
+   {unitCode:'101',relation:'resident',fullName:'ساکن ۱۰۱',mobile:'09120000002'},
+   {unitCode:'102',relation:'owner',fullName:'مالک ۱۰۲',mobile:'09120000003'},
+   {unitCode:'102',relation:'resident',fullName:'ساکن ۱۰۲',mobile:'09120000004'}
+  ]}}),env,url(bulk));
+  const settings='/api/v2/admin/finance-settings';
+  await handleAdminV2(request(settings,{method:'PUT',cookie,body:{fundCode:'monthly',amountPerUnit:2500000,validFrom:'2026-12-01'}}),env,url(settings));
+  const pp='/api/v2/admin/charges/preview?fundCode=monthly&period=2026-12';
+  const p=await (await handleAdminV2(request(pp,{cookie}),env,new URL('https://preview.example'+pp))).json();
+  assert.equal(p.eligibleUnitCount,2);assert.equal(p.toIssueCount,2);assert.equal(p.totalAmount,5000000);
+  const ip='/api/v2/admin/charges/issue';
+  const issued=await handleAdminV2(request(ip,{method:'POST',cookie,body:{fundCode:'monthly',period:'2026-12'}}),env,url(ip));
+  assert.equal(issued.status,201);assert.equal((await issued.json()).created,2);
+  const again=await handleAdminV2(request(ip,{method:'POST',cookie,body:{fundCode:'monthly',period:'2026-12'}}),env,url(ip));
+  assert.equal((await again.json()).created,0);
+  const rows=await DB_V2.prepare("SELECT u.code,l.user_id,l.amount,e.entry_type FROM charge_liabilities l JOIN charges c ON c.id=l.charge_id JOIN units u ON u.id=c.unit_id JOIN ledger_entries e ON e.ref_id=l.id AND e.ref_type='charge_liability' WHERE c.period='2026-12' AND c.fund_id=(SELECT id FROM funds WHERE code='monthly') ORDER BY u.code").bind().all();
+  assert.equal(rows.results.length,2);assert.deepEqual(rows.results.map(x=>x.entry_type),['debit','debit']);
+  const resident=await DB_V2.prepare("SELECT id FROM users WHERE phone='09120000004'").bind().first();
+  assert.ok(rows.results.some(x=>x.user_id===resident.id));
+ }finally{DB_V2.raw.close();}
+});
