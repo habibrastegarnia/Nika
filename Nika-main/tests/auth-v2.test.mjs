@@ -303,3 +303,48 @@ test('chair role can never be assigned through management role helper', async ()
   }), { name: 'TypeError', message: 'INVALID_MANAGEMENT_ROLE_CHANGE' });
   assert.equal(queries, 0);
 });
+
+
+test('chair succession closes the former tenure and opens the successor tenure in one batch', async () => {
+  const { transferChairV2 } = await import('../src/auth-v2.js');
+  let captured = [];
+  const db = {
+    prepare(sql) { return { bind(...args) { return { sql, args }; }; },
+    async batch(statements) {
+      captured = statements;
+      return statements.map(() => ({ meta: { changes: 1 } }));
+    }
+  };
+  const result = await transferChairV2(db, {
+    actorUserId: 7, successorUserId: 8, nowSeconds: NOW
+  });
+  assert.deepEqual(result, {
+    from_user_id: 7, to_user_id: 8, started_at: nowIso, completed: true
+  });
+  assert.equal(captured.length, 3);
+  assert.match(captured[0].sql, /INSERT INTO chair_transfers/);
+  assert.match(captured[0].sql, /FROM chair_tenures t/);
+  assert.match(captured[1].sql, /status='completed'/);
+  assert.match(captured[2].sql, /INSERT INTO chair_tenures/);
+});
+
+test('chair succession rejects invalid or self transfer before database access', async () => {
+  const { transferChairV2 } = await import('../src/auth-v2.js');
+  let calls = 0;
+  const db = { prepare() { calls++; throw new Error('unexpected database access'); } };
+  await assert.rejects(() => transferChairV2(db, {
+    actorUserId: 7, successorUserId: 7, nowSeconds: NOW
+  }), { name: 'TypeError', message: 'INVALID_CHAIR_TRANSFER' });
+  assert.equal(calls, 0);
+});
+
+test('chair succession reports a missing active chair tenure without claiming success', async () => {
+  const { transferChairV2 } = await import('../src/auth-v2.js');
+  const db = {
+    prepare(sql) { return { bind(...args) { return { sql, args }; }; },
+    async batch() { return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 0 } }]; }
+  };
+  await assert.rejects(() => transferChairV2(db, {
+    actorUserId: 7, successorUserId: 8, nowSeconds: NOW
+  }), { message: 'CHAIR_TRANSFER_NOT_COMPLETED' });
+});
