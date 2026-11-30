@@ -164,3 +164,38 @@ test('v2 building profile and 32 units are chair-managed through isolated DB_V2 
     }),env,url(buildingPath)), {status:401});
   } finally { DB_V2.raw.close(); }
 });
+
+
+test('v2 finance rates are chair-managed, isolated, and preserve previous effective rates', async () => {
+  const DB_V2 = createDB({ migrationsDir: 'migrations-v2' });
+  const env = { DB_V2, V2_BOOTSTRAP_TOKEN: secret };
+  try {
+    const boot='/api/v2/admin/bootstrap';
+    await handleAdminV2(request(boot,{method:'POST',bootstrap:true,body:{
+      unitCode:'101',relation:'owner',fullName:'رئیس',mobile:'09120000001'
+    }}),env,url(boot));
+    const login='/api/v2/auth/login';
+    const signed=await handleAuthV2(request(login,{method:'POST',body:{username:'101',password:'09120000001'}}),env,url(login));
+    const token=signed.headers.get('Set-Cookie').match(/nika_v2_session=([^;]+)/)[1];
+    const cookie='nika_v2_session='+token;
+    const path='/api/v2/admin/finance-settings';
+    const initial=await handleAdminV2(request(path,{cookie}),env,url(path));
+    const initialFunds=(await initial.json()).funds;
+    assert.equal(initialFunds.length,2);
+    const first=await handleAdminV2(request(path,{method:'PUT',cookie,body:{
+      fundCode:'monthly',amountPerUnit:2500000,validFrom:'2026-12-01'
+    }}),env,url(path));
+    assert.equal(first.status,201);
+    const second=await handleAdminV2(request(path,{method:'PUT',cookie,body:{
+      fundCode:'monthly',amountPerUnit:3000000,validFrom:'2027-01-01'
+    }}),env,url(path));
+    assert.equal(second.status,201);
+    const rates=(await second.json()).rates;
+    assert.equal(rates.length,2);
+    assert.equal(rates[0].amount_per_unit,3000000);
+    assert.equal(rates.find(x=>x.amount_per_unit===2500000).valid_to,'2027-01-01');
+    await assert.rejects(()=>handleAdminV2(request(path,{method:'PUT',cookie,body:{
+      fundCode:'owner',amountPerUnit:10000000,validFrom:'2026-12-01'
+    }),env,url(path)),{status:201});
+  } finally { DB_V2.raw.close(); }
+});
