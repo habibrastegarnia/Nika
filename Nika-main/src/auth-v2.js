@@ -585,3 +585,47 @@ export async function provisionBuildingMembersV2(db, {
     must_change_password: false
   };
 }
+
+
+// First chair bootstrap: the one-time raw token is compared only by its hash.
+// The grant itself must be created by a trusted operator in the isolated DB.
+export async function completeChairBootstrapV2(db, {
+  bootstrapToken, userId, nowSeconds = Math.floor(Date.now() / 1000)
+}) {
+  if (typeof bootstrapToken !== 'string' || bootstrapToken.length < 24 ||
+      bootstrapToken.length > 256 || !Number.isSafeInteger(userId) || userId < 1 ||
+      !Number.isSafeInteger(nowSeconds)) {
+    throw new TypeError('INVALID_CHAIR_BOOTSTRAP');
+  }
+  const now = ISO(nowSeconds);
+  const tokenHash = await sha256Hex(bootstrapToken);
+  const results = await db.batch([
+    db.prepare(`INSERT INTO chair_transfers
+      (kind,to_user_id,bootstrap_grant_id,status,requested_by,requested_at)
+      SELECT 'bootstrap',u.id,g.id,'pending',u.id,?
+      FROM users u JOIN bootstrap_grants g
+        ON g.token_hash=? AND g.consumed_at IS NULL AND g.expires_at>?
+      WHERE u.id=? AND u.status='active'
+        AND EXISTS(SELECT 1 FROM unit_memberships m
+          WHERE m.user_id=u.id AND m.valid_from<=?
+            AND (m.valid_to IS NULL OR m.valid_to>?))
+        AND NOT EXISTS(SELECT 1 FROM chair_tenures WHERE ended_at IS NULL)`)
+      .bind(now, tokenHash, now, userId, now, now),
+    db.prepare(`UPDATE chair_transfers SET status='completed',completed_at=?
+      WHERE kind='bootstrap' AND status='pending' AND to_user_id=?
+        AND bootstrap_grant_id=(SELECT id FROM bootstrap_grants
+          WHERE token_hash=? AND consumed_at IS NULL)`)
+      .bind(now, userId, tokenHash),
+    db.prepare(`INSERT INTO chair_tenures(user_id,started_at,granted_by_transfer_id)
+      SELECT to_user_id,completed_at,id FROM chair_transfers
+      WHERE kind='bootstrap' AND status='completed' AND to_user_id=?
+        AND bootstrap_grant_id=(SELECT consumed_by_transfer_id FROM bootstrap_grants
+          WHERE token_hash=? AND consumed_at=?)`)
+      .bind(userId, tokenHash, now)
+  ]);
+  if (!Array.isArray(results) || results.length !== 3 ||
+      results.some(result => !result?.meta?.changes)) {
+    throw new Error('CHAIR_BOOTSTRAP_NOT_COMPLETED');
+  }
+  return { user_id: userId, role: 'chair', started_at: now, completed: true };
+}
