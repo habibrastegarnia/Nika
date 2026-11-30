@@ -100,7 +100,7 @@ export async function handleAdminV2(request, env, url) {
     const now = new Date().toISOString().replace(/\\.\\d{3}Z$/, 'Z');
     const activeUsers = await env.DB_V2.prepare(
       "SELECT id,full_name,username,phone FROM users WHERE status='active' ORDER BY id"
-    ).all();
+    ).bind().all();
     const users = [];
     for (const account of activeUsers.results || []) {
       const memberships = await env.DB_V2.prepare(`SELECT u.code AS unit_code,m.relation
