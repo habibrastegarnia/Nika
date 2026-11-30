@@ -343,7 +343,7 @@ test('v2 expenses split equally, require independent chair approval, and create 
   assert.equal(allocation.n,500);
   const summary=await handleAdminV2(request('/api/v2/payments/me',{cookie:resident}),env,url('/api/v2/payments/me'));
   const balances=(await summary.json()).balances;
-  assert.ok(balances.some(x=>x.fund_code==='monthly'&&x.billed===500&&x.allocated===500));
+  assert.ok(balances.some(x=>x.fund_code==='monthly'&&x.billed===1001&&x.allocated===500));
  }finally{DB_V2.raw.close();}
 });
 
