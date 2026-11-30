@@ -27,10 +27,11 @@ export async function loadUserV2(db, userId, nowSeconds = Math.floor(Date.now() 
     db.prepare(`SELECT r.code FROM manager_delegations d
       JOIN roles r ON r.id=d.delegator_role_id
       JOIN users owner ON owner.id=d.delegator_user_id AND owner.status='active'
-      JOIN user_roles ur ON ur.user_id=owner.id AND ur.role_id=r.id AND ur.revoked_at IS NULL
+      JOIN user_roles ur ON ur.user_id=owner.id AND ur.role_id=r.id
+        AND ur.granted_at<=? AND (ur.revoked_at IS NULL OR ur.revoked_at>?)
       WHERE d.delegate_user_id=? AND d.enabled=1
         AND r.code IN ('board_member','exec_manager','finance_manager')
-      ORDER BY r.code`).bind(userId).all()
+      ORDER BY r.code`).bind(now, now, userId).all()
   ]);
 
   const roles = [...new Set([...(assigned.results || []).map(x => x.code), ...(chair ? ['chair'] : [])])];

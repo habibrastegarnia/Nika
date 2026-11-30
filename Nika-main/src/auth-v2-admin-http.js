@@ -979,17 +979,25 @@ export async function handleAdminV2(request, env, url) {
   }
 
   if(url.pathname==='/api/v2/message-recipients'&&request.method==='GET'){
+    const now=stamp();
     const rows=manager
       ? await env.DB_V2.prepare(`SELECT DISTINCT u.id,u.full_name,un.code AS unit_code,'resident' AS role_code
-          FROM users u JOIN unit_memberships m ON m.user_id=u.id AND m.valid_to IS NULL
+          FROM users u JOIN unit_memberships m ON m.user_id=u.id
+            AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>?)
           JOIN units un ON un.id=m.unit_id WHERE u.status='active' AND u.id<>?
-          ORDER BY un.code,u.full_name`).bind(user.id).all()
+          ORDER BY un.code,u.full_name`).bind(now,now,user.id).all()
       : await env.DB_V2.prepare(`SELECT DISTINCT u.id,u.full_name,
-          CASE WHEN EXISTS(SELECT 1 FROM chair_tenures c WHERE c.user_id=u.id AND c.ended_at IS NULL) THEN 'chair'
-          ELSE (SELECT r.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id AND ur.revoked_at IS NULL AND r.code IN ('board_member','exec_manager','finance_manager') ORDER BY CASE r.code WHEN 'board_member' THEN 1 WHEN 'exec_manager' THEN 2 ELSE 3 END LIMIT 1) END AS role_code
-          FROM users u WHERE u.status='active' AND u.id<>? AND (EXISTS(SELECT 1 FROM chair_tenures c WHERE c.user_id=u.id AND c.ended_at IS NULL)
-          OR EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id AND ur.revoked_at IS NULL AND r.code IN ('board_member','exec_manager','finance_manager')))
-          ORDER BY role_code,u.full_name`).bind(user.id).all();
+          CASE WHEN EXISTS(SELECT 1 FROM chair_tenures c WHERE c.user_id=u.id AND c.ended_at IS NULL AND c.started_at<=?) THEN 'chair'
+          ELSE (SELECT r.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id
+            WHERE ur.user_id=u.id AND ur.granted_at<=? AND (ur.revoked_at IS NULL OR ur.revoked_at>?)
+              AND r.code IN ('board_member','exec_manager','finance_manager')
+            ORDER BY CASE r.code WHEN 'board_member' THEN 1 WHEN 'exec_manager' THEN 2 ELSE 3 END LIMIT 1) END AS role_code
+          FROM users u WHERE u.status='active' AND u.id<>? AND (
+            EXISTS(SELECT 1 FROM chair_tenures c WHERE c.user_id=u.id AND c.ended_at IS NULL AND c.started_at<=?)
+            OR EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id
+              WHERE ur.user_id=u.id AND ur.granted_at<=? AND (ur.revoked_at IS NULL OR ur.revoked_at>?)
+                AND r.code IN ('board_member','exec_manager','finance_manager')))
+          ORDER BY role_code,u.full_name`).bind(now,now,now,user.id,now,now,now).all();
     return reply({ok:true,recipients:rows.results||[]});
   }
   if(url.pathname==='/api/v2/messages'&&request.method==='POST'){
