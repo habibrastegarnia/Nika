@@ -117,3 +117,10 @@ test('v2 preview financial audit and cash ledger controls use their dedicated ad
   assert.match(js, /loadFinancialAudit/);
   assert.match(js, /loadCashLedger/);
 });
+
+test('v2 preview hides one-time chair bootstrap after it has already been completed', () => {
+  assert.match(js, /\/api\/v2\/admin\/bootstrap\/status/);
+  assert.match(js, /setup\.initialized/);
+  assert.match(js, /v2Bootstrap'\)\.closest\('details'\)\.classList\.add\('v2-hide'\)/);
+  assert.match(js, /BOOTSTRAP_FORBIDDEN/);
+});
