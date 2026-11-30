@@ -163,3 +163,61 @@ export async function loginV2(db, username, password, {
   if (!user) return null;
   return { user, token, session_expires_at: expiresAt };
 }
+
+function randomHexV2(byteLength) {
+  const bytes = new Uint8Array(byteLength);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+}
+
+// Creates one owner or resident account in the isolated v2 database.
+// The unit number is the username; the registered mobile is the initial password.
+// User, role and membership are committed together through D1 batch.
+export async function provisionUnitMemberV2(db, {
+  unitCode, relation, fullName, mobile, createdBy = null,
+  validFrom = ISO(Math.floor(Date.now() / 1000))
+}) {
+  if (typeof unitCode !== 'string' || !/^\\d{3}$/.test(unitCode) ||
+      !['owner', 'resident'].includes(relation) ||
+      typeof fullName !== 'string' || fullName.trim().length < 2 || fullName.trim().length > 120 ||
+      typeof mobile !== 'string' || !/^\\d{8,15}$/.test(mobile) ||
+      (createdBy !== null && (!Number.isSafeInteger(createdBy) || createdBy < 1)) ||
+      typeof validFrom !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$/.test(validFrom)) {
+    throw new TypeError('INVALID_UNIT_MEMBER');
+  }
+
+  const unit = await db.prepare("SELECT id FROM units WHERE code=? AND status='active'")
+    .bind(unitCode).first();
+  if (!unit) throw new Error('UNIT_NOT_FOUND');
+
+  const role = await db.prepare("SELECT id FROM roles WHERE code=? AND is_assignable=1")
+    .bind(relation).first();
+  if (!role) throw new Error('UNIT_ROLE_NOT_AVAILABLE');
+
+  const current = await db.prepare(
+    'SELECT id FROM unit_memberships WHERE unit_id=? AND relation=? AND valid_to IS NULL'
+  ).bind(unit.id, relation).first();
+  if (current) throw new Error('CURRENT_UNIT_MEMBER_EXISTS');
+
+  const salt = randomHexV2(32);
+  const passwordHash = await deriveInitialMobilePasswordHashV2(mobile, salt);
+  const publicId = randomHexV2(16);
+  const now = ISO(Math.floor(Date.now() / 1000));
+
+  await db.batch([
+    db.prepare(`INSERT INTO users
+      (public_id,username,full_name,phone,password_hash,password_salt,password_iterations,
+       must_change_password,status,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,100000,0,'active',?,?)`)
+      .bind(publicId, unitCode, fullName.trim(), mobile, passwordHash, salt, now, now),
+    db.prepare(`INSERT INTO user_roles(user_id,role_id,granted_by,granted_at)
+      SELECT id,?,?,? FROM users WHERE public_id=?`)
+      .bind(role.id, createdBy, now, publicId),
+    db.prepare(`INSERT INTO unit_memberships(unit_id,user_id,relation,valid_from,created_by,created_at)
+      SELECT ?,id,?,?,?,? FROM users WHERE public_id=?`)
+      .bind(unit.id, relation, validFrom, createdBy, now, publicId)
+  ]);
+
+  return { public_id: publicId, username: unitCode, relation, unit_code: unitCode,
+    must_change_password: false };
+}
