@@ -1,6 +1,6 @@
-# Nika — isolated staging migrations
+# Nika — isolated v2 staging migrations
 
-These migrations define a fresh, isolated staging schema. They are not an upgrade path for the legacy production or staging databases.
+These migrations define a fresh, isolated v2 schema. They are not an upgrade path for the legacy production or staging databases.
 
 ## Order
 
@@ -18,24 +18,25 @@ These migrations define a fresh, isolated staging schema. They are not an upgrad
 
 ## Isolation rules
 
-- Apply only to a newly provisioned, dedicated staging D1 database.
-- Do not apply to `nika-db` or `nika-staging`.
-- Do not bind these migrations to the production Worker.
-- Migrations 0001–0011 have passed the repository's in-memory SQLite schema workflow. This does not constitute a migration run against Cloudflare D1.
-- No D1 database, secret, or deployment has been created or changed. The production deployment workflow is restricted to `main`; staging pushes do not deploy.
+- Apply migrations 0001–0011 only to a newly provisioned, dedicated v2 staging D1 database.
+- Never apply them to `nika-db` (production) or `nika-staging` (the pre-existing legacy preview database).
+- The repository already has a Cloudflare Preview Worker and the legacy `nika-staging` database. The Preview was previously deployed and its 19 legacy migrations were applied there. That does **not** mean the v2 schema has been installed.
+- The production deployment workflow is restricted to the `main` branch. Staging pushes do not deploy production.
+- The v2 migrations have passed the repository's in-memory SQLite schema workflow. No v2 migration has been applied to Cloudflare D1.
+- The v2 implementation work in this branch has not created or modified a Cloudflare database, Worker deployment, or Cloudflare secret.
 - Bootstrap grant rows contain only SHA-256 hashes. Raw bootstrap secrets must remain outside D1 and must never be logged.
 
 ## Important implementation contract
 
-- The application must resolve chair authority from the single active `chair_tenures` row. The `chair` role is deliberately non-assignable through `user_roles`.
+- Resolve chair authority from the single active `chair_tenures` row. The `chair` role is deliberately non-assignable through `user_roles`.
 - Bootstrap insertion must bind the SHA-256 hash and derive `bootstrap_grant_id` from the matching, unconsumed, unexpired `bootstrap_grants` row in the same INSERT statement. Never accept the grant row ID from the client.
 - Chair succession must complete in one D1 batch: insert pending transfer, mark it completed (which closes the old tenure), then insert the new tenure.
 - Use the same UTC ISO-8601 `YYYY-MM-DDTHH:MM:SSZ` format for all persisted timestamps compared lexicographically.
-- The GitHub Actions workflow `Isolated v2 SQLite schema tests` executes all migrations 0001–0011 in an in-memory SQLite database and checks seven schema invariants. This validates SQL compatibility with that SQLite runtime and those specific invariants only; it is not application/API integration testing and does not validate Cloudflare D1 behavior. Before enabling the preview application, add auth/API integration tests against the v2 schema, then validate on a newly provisioned dedicated staging D1. No migration has been run against Cloudflare D1.
+- The GitHub Actions SQLite schema workflow executes migrations 0001–0011 in an in-memory SQLite database and checks schema invariants. This validates SQL compatibility with that SQLite runtime; it does not validate Cloudflare D1 behavior.
 
 ## Isolated v2 HTTP authentication
 
-The Worker now dispatches `/api/v2/auth/*` to a separate HTTP adapter before the legacy API handler. The adapter uses only `env.DB_V2`; if that binding is absent it returns `503 V2_DATABASE_NOT_CONFIGURED` and never falls back to `env.DB`.
+The Worker dispatches `/api/v2/auth/*` to a separate HTTP adapter before the legacy API handler. The adapter uses only `env.DB_V2`; if that binding is absent it returns `503 V2_DATABASE_NOT_CONFIGURED` and never falls back to `env.DB`.
 
 Implemented endpoints:
 
@@ -45,12 +46,22 @@ Implemented endpoints:
 - `POST /api/v2/auth/password` — optional password change; keeps the current session and revokes other sessions.
 - `PATCH /api/v2/auth/profile` — updates the authenticated account's name and contact details.
 
-All mutating requests require an exact same-origin `Origin` header and the `X-Nika-Client: 1` header. The dedicated v2 test workflow runs authentication and HTTP tests plus SQLite-backed integration tests for login, session cookies, logout, profile updates, CSRF/origin rejection and no-fallback behavior. These tests do not provision or connect a Cloudflare D1 database. The latest run reports 46 passing tests.
+All mutating requests require an exact same-origin `Origin` header and the `X-Nika-Client: 1` header. The dedicated v2 test workflow runs authentication, HTTP and SQLite-backed integration tests. The latest verified run completed 46 tests successfully; these tests do not connect to Cloudflare D1.
 
-## Preview binding warning
+## Preview readiness — current blocker
 
-The branch-level `wrangler.toml` currently still declares the existing `nika-staging` D1 binding for Worker Previews. That database is not the new isolated database for these migrations. Do not open or exercise the Preview Worker against that binding for application tests, and do not run these migrations through the current Preview config. A separate D1 must be provisioned and its ID wired into the Preview configuration before the application can be safely exercised.
+The existing Preview config at the repository root binds `DB` to the legacy `nika-staging` database. It does not declare `DB_V2`. The v2 login page therefore correctly receives `503 V2_DATABASE_NOT_CONFIGURED` and must not fall back to the legacy API.
 
-## Current application migration history
+Before v2 can be exercised online, all of the following must be completed deliberately:
 
-The application already has an active, separate migration history in `Nika-main/migrations`. These fresh-schema files deliberately live in `Nika-main/migrations-v2` and must not be mixed into the existing migration runner. The staging branch config still references production `nika-db`; do not use it for this fresh-schema set or deploy this branch until isolated Worker/D1 configuration is prepared.
+1. Provision a **new** D1 database dedicated to the v2 preview. Do not reuse `nika-db` or `nika-staging`.
+2. Apply only migrations `0001_identity.sql` through `0011_operational_workflows.sql` to that new database and verify the migration list.
+3. Bind that database to the preview Worker as `DB_V2`; keep the existing legacy `DB` binding separate and do not point either binding at production.
+4. Configure the v2 bootstrap secret on the preview Worker only. Do not put it in browser code, repository files, workflow logs, or D1.
+5. Verify the preview reports the v2 database as configured before creating synthetic test accounts.
+
+Until those steps are complete, the v2 login page is a code-level preview only, not an online login service.
+
+## Keep migration histories separate
+
+The legacy application uses `Nika-main/migrations`. The fresh v2 schema lives in `Nika-main/migrations-v2`. Never mix these directories or run the v2 files through the legacy migration workflow.
