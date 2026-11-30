@@ -100,6 +100,15 @@ export async function derivePasswordHashV2(password, salt, iterations) {
   return encodeBase64Url(bits);
 }
 
+// Initial account password is the user's registered mobile number. Store only its derived hash.
+// The account-creation flow must set must_change_password=1.
+export async function deriveInitialMobilePasswordHashV2(mobile, salt) {
+  if (typeof mobile !== 'string' || !/^\\d{8,15}$/.test(mobile)) {
+    throw new TypeError('INVALID_INITIAL_MOBILE_PASSWORD');
+  }
+  return derivePasswordHashV2(mobile, salt, 100000);
+}
+
 export async function verifyPasswordV2(db, userId, password) {
   if (typeof password !== 'string' || password.length < 1 || password.length > 128) return false;
   const row = await db.prepare(
