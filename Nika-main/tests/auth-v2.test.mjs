@@ -419,3 +419,97 @@ test('member replacement requires chair succession before replacing the current 
   }), { message: 'CHAIR_SUCCESSION_REQUIRED' });
   assert.equal(batches, 0);
 });
+
+
+test('profile update changes only the signed-in account profile fields', async () => {
+  const { updateMyProfileV2 } = await import('../src/auth-v2.js');
+  let captured;
+  const db = { prepare(sql) { return { bind(...args) { return { async run() {
+    captured = { sql, args }; return { meta: { changes: 1 } };
+  } }; } }; } };
+  const result = await updateMyProfileV2(db, {
+    userId: 7, fullName: 'نام جدید', phone: '09123456789',
+    email: 'member@example.com', nowSeconds: NOW
+  });
+  assert.equal(result.updated, true);
+  assert.match(captured.sql, /UPDATE users SET full_name=\?,phone=\?,email=\?,updated_at=\?/);
+  assert.deepEqual(captured.args.slice(0, 3), ['نام جدید', '09123456789', 'member@example.com']);
+  assert.equal(captured.args[4], 7);
+});
+
+test('profile update rejects invalid contact details before database access', async () => {
+  const { updateMyProfileV2 } = await import('../src/auth-v2.js');
+  let calls = 0;
+  const db = { prepare() { calls++; throw new Error('unexpected database access'); } };
+  await assert.rejects(() => updateMyProfileV2(db, {
+    userId: 7, fullName: 'X', phone: 'not-a-mobile', nowSeconds: NOW
+  }), { name: 'TypeError', message: 'INVALID_PROFILE_UPDATE' });
+  assert.equal(calls, 0);
+});
+
+test('password change verifies the current password and revokes other sessions only', async () => {
+  const { changeMyPasswordV2 } = await import('../src/auth-v2.js');
+  const salt = '0123456789abcdef0123456789abcdef';
+  const hash = await derivePasswordHashV2('old-password-123', salt, 100000);
+  const captured = [];
+  const db = { prepare(sql) { return { bind(...args) { return {
+    sql, args,
+    async first() {
+      if (sql.includes('SELECT password_hash')) return {
+        password_hash: hash, password_salt: salt, password_iterations: 100000
+      };
+      return null;
+    },
+    async run() { return { meta: { changes: 1 } }; }
+  }; } }; },
+  async batch(statements) {
+    captured.push(...statements.map(x => ({ sql: x.sql, args: x.args })));
+    return [{ meta: { changes: 1 } }, { meta: { changes: 2 } }];
+  } };
+  const result = await changeMyPasswordV2(db, {
+    userId: 7, currentPassword: 'old-password-123',
+    newPassword: 'new-password-456', currentSessionId: 55, nowSeconds: NOW
+  });
+  assert.equal(result.changed, true);
+  assert.match(captured[0].sql, /password_hash=\?,password_salt=\?/);
+  assert.match(captured[1].sql, /id<>\?/);
+  assert.equal(captured[1].args[3], 55);
+});
+
+test('password change rejects a wrong current password without writing', async () => {
+  const { changeMyPasswordV2 } = await import('../src/auth-v2.js');
+  const salt = '0123456789abcdef0123456789abcdef';
+  const hash = await derivePasswordHashV2('correct-password', salt, 100000);
+  let writes = 0;
+  const db = { prepare(sql) { return { bind() { return { async first() {
+    return { password_hash: hash, password_salt: salt, password_iterations: 100000 };
+  } }; } }; }, async batch() { writes++; return []; } };
+  await assert.rejects(() => changeMyPasswordV2(db, {
+    userId: 7, currentPassword: 'wrong-password',
+    newPassword: 'new-password-456', nowSeconds: NOW
+  }), { message: 'CURRENT_PASSWORD_INCORRECT' });
+  assert.equal(writes, 0);
+});
+
+test('logout revokes only the selected active session', async () => {
+  const { logoutV2 } = await import('../src/auth-v2.js');
+  let captured;
+  const db = { prepare(sql) { return { bind(...args) { return { async run() {
+    captured = { sql, args }; return { meta: { changes: 1 } };
+  } }; } }; } };
+  const result = await logoutV2(db, { userId: 7, sessionId: 55, nowSeconds: NOW });
+  assert.equal(result.logged_out, true);
+  assert.match(captured.sql, /WHERE id=\? AND user_id=\? AND revoked_at IS NULL/);
+  assert.deepEqual(captured.args.slice(1), [55, 7]);
+});
+
+test('logout all sessions revokes all active sessions for the account', async () => {
+  const { logoutAllSessionsV2 } = await import('../src/auth-v2.js');
+  let captured;
+  const db = { prepare(sql) { return { bind(...args) { return { async run() {
+    captured = { sql, args }; return { meta: { changes: 3 } };
+  } }; } }; } };
+  const result = await logoutAllSessionsV2(db, { userId: 7, nowSeconds: NOW });
+  assert.equal(result.revoked_sessions, 3);
+  assert.match(captured.sql, /WHERE user_id=\? AND revoked_at IS NULL/);
+});
