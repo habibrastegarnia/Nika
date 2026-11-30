@@ -294,3 +294,36 @@ test('v2 expenses split equally, require independent chair approval, and create 
   assert.ok(balances.some(x=>x.fund_code==='monthly'&&x.billed===500&&x.allocated===500));
  }finally{DB_V2.raw.close();}
 });
+
+
+test('v2 financial report aggregates verified payments and person liabilities without mixing accounts',async()=>{
+ const DB_V2=createDB({migrationsDir:'migrations-v2'}),env={DB_V2,V2_BOOTSTRAP_TOKEN:secret};
+ try{
+  const boot='/api/v2/admin/bootstrap';
+  await handleAdminV2(request(boot,{method:'POST',bootstrap:true,body:{unitCode:'101',relation:'owner',fullName:'رئیس',mobile:'09120000001'}}),env,url(boot));
+  const lp='/api/v2/auth/login',sign=async(password,unit='101')=>{const r=await handleAuthV2(request(lp,{method:'POST',body:{username:unit,password}}),env,url(lp));return 'nika_v2_session='+r.headers.get('Set-Cookie').match(/nika_v2_session=([^;]+)/)[1];};
+  const chair=await sign('09120000001');
+  await handleAdminV2(request('/api/v2/admin/users/bulk',{method:'POST',cookie:chair,body:{members:[
+   {unitCode:'101',relation:'resident',fullName:'ساکن آزمایشی',mobile:'09120000002'}
+  ]}}),env,url('/api/v2/admin/users/bulk'));
+  await handleAdminV2(request('/api/v2/admin/finance-settings',{method:'PUT',cookie:chair,body:{
+   fundCode:'monthly',amountPerUnit:1000,validFrom:'2026-01-01'
+  }}),env,url('/api/v2/admin/finance-settings'));
+  await handleAdminV2(request('/api/v2/admin/charges/issue',{method:'POST',cookie:chair,body:{
+   fundCode:'monthly',period:'2026-12'
+  }}),env,url('/api/v2/admin/charges/issue'));
+  const resident=await sign('09120000002');
+  const pay=await handleAdminV2(request('/api/v2/payments',{method:'POST',cookie:resident,body:{
+   fundCode:'monthly',amount:400,method:'transfer',paidAt:'2026-12-10T12:00:00Z'
+  }}),env,url('/api/v2/payments'));
+  const id=(await pay.json()).payment.id;
+  await handleAdminV2(request('/api/v2/admin/payments/'+id+'/verify',{method:'POST',cookie:chair,body:{}}),env,url('/api/v2/admin/payments/'+id+'/verify'));
+  const report=await handleAdminV2(request('/api/v2/admin/reports/financial?from=2026-12-01&to=2026-12-31&fundCode=monthly',{cookie:chair}),env,new URL('https://preview.example/api/v2/admin/reports/financial?from=2026-12-01&to=2026-12-31&fundCode=monthly'));
+  assert.equal(report.status,200);
+  const data=await report.json(),fund=data.funds[0];
+  assert.equal(fund.billed,1000);assert.equal(fund.paid,400);assert.equal(fund.allocated,400);
+  assert.equal(fund.netBalance,600);assert.equal(fund.debtorCount,1);
+  assert.ok(data.accounts.some(x=>x.unitCode==='101'&&x.relation==='resident'&&x.billed===1000&&x.paid===400));
+  await assert.rejects(()=>handleAdminV2(request('/api/v2/admin/reports/financial',{cookie:resident}),env,url('/api/v2/admin/reports/financial')),{status:403});
+ }finally{DB_V2.raw.close();}
+});
