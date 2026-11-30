@@ -309,7 +309,7 @@ test('chair succession closes the former tenure and opens the successor tenure i
   const { transferChairV2 } = await import('../src/auth-v2.js');
   let captured = [];
   const db = {
-    prepare(sql) { return { bind(...args) { return { sql, args }; } };
+    prepare(sql) { return { bind(...args) { return { sql, args }; } }; },
     async batch(statements) {
       captured = statements;
       return statements.map(() => ({ meta: { changes: 1 } }));
@@ -341,7 +341,7 @@ test('chair succession rejects invalid or self transfer before database access',
 test('chair succession reports a missing active chair tenure without claiming success', async () => {
   const { transferChairV2 } = await import('../src/auth-v2.js');
   const db = {
-    prepare(sql) { return { bind(...args) { return { sql, args }; }; },
+    prepare(sql) { return { bind(...args) { return { sql, args }; } }; },
     async batch() { return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 0 } }]; }
   };
   await assert.rejects(() => transferChairV2(db, {
