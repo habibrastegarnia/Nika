@@ -139,10 +139,9 @@ test('v2 admin bootstrap creates first chair atomically; bulk enrollment and rol
     }), env, url(loginPath));
     assert.equal(formerChairLogin.status, 200);
     assert.ok((await formerChairLogin.json()).user.roles.includes('owner'));
-    const earlyIncomingLogin = await handleAuthV2(request(loginPath, {
+    await assert.rejects(() => handleAuthV2(request(loginPath, {
       method: 'POST', body: { username: '101', password: '09120000006' }
-    }), env, url(loginPath));
-    assert.equal(earlyIncomingLogin.status, 401);
+    }), env, url(loginPath)), { status: 401, code: 'INVALID_CREDENTIALS' });
 
   } finally { DB_V2.raw.close(); }
 });
