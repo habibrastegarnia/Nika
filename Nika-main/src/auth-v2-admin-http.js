@@ -648,7 +648,39 @@ export async function handleAdminV2(request, env, url) {
         AND (?='all' OR status=?)
       ORDER BY occurred_at DESC,id DESC LIMIT 500
     `).bind(from,to,fundCode,fundCode,direction,direction,state,state).all();
-    return reply({ok:true,from,to,fundCode,direction,status:state,transactions:rows.results||[]});
+    const fundCodes=fundCode==='all'?['monthly','owner']:[fundCode];
+    const cashSummary=[];
+    for(const code of fundCodes){
+      const opening=await env.DB_V2.prepare(`
+        SELECT o.amount,o.effective_from FROM fund_cash_openings o
+        JOIN funds f ON f.id=o.fund_id WHERE f.code=? AND date(o.effective_from)<=date(?)
+      `).bind(code,to).first();
+      const period=await env.DB_V2.prepare(`
+        SELECT
+          COALESCE((SELECT SUM(amount) FROM payments WHERE fund_id=(SELECT id FROM funds WHERE code=?) AND status='verified' AND date(paid_at) BETWEEN date(?) AND date(?)),0) AS payment_in,
+          COALESCE((SELECT SUM(amount) FROM fund_cash_transactions WHERE fund_id=(SELECT id FROM funds WHERE code=?) AND direction='income' AND status='verified' AND date(occurred_at) BETWEEN date(?) AND date(?)),0) AS other_in,
+          COALESCE((SELECT SUM(d.amount) FROM expense_disbursements d JOIN expenses e ON e.id=d.expense_id WHERE e.fund_id=(SELECT id FROM funds WHERE code=?) AND d.status='verified' AND date(d.paid_at) BETWEEN date(?) AND date(?)),0) AS expense_out,
+          COALESCE((SELECT SUM(amount) FROM fund_cash_transactions WHERE fund_id=(SELECT id FROM funds WHERE code=?) AND direction='withdrawal' AND status='verified' AND date(occurred_at) BETWEEN date(?) AND date(?)),0) AS other_out
+      `).bind(code,from,to,code,from,to,code,from,to,code,from,to).first();
+      const paymentIn=Number(period.payment_in||0),otherIn=Number(period.other_in||0);
+      const expenseOut=Number(period.expense_out||0),otherOut=Number(period.other_out||0);
+      let closingBalance=null;
+      if(opening){
+        const cumulative=await env.DB_V2.prepare(`
+          SELECT
+            COALESCE((SELECT SUM(amount) FROM payments WHERE fund_id=(SELECT id FROM funds WHERE code=?) AND status='verified' AND date(paid_at)>=date(?) AND date(paid_at)<=date(?)),0)+
+            COALESCE((SELECT SUM(amount) FROM fund_cash_transactions WHERE fund_id=(SELECT id FROM funds WHERE code=?) AND direction='income' AND status='verified' AND date(occurred_at)>=date(?) AND date(occurred_at)<=date(?)),0) AS cash_in,
+            COALESCE((SELECT SUM(d.amount) FROM expense_disbursements d JOIN expenses e ON e.id=d.expense_id WHERE e.fund_id=(SELECT id FROM funds WHERE code=?) AND d.status='verified' AND date(d.paid_at)>=date(?) AND date(d.paid_at)<=date(?)),0)+
+            COALESCE((SELECT SUM(amount) FROM fund_cash_transactions WHERE fund_id=(SELECT id FROM funds WHERE code=?) AND direction='withdrawal' AND status='verified' AND date(occurred_at)>=date(?) AND date(occurred_at)<=date(?)),0) AS cash_out
+        `).bind(code,opening.effective_from,to,code,opening.effective_from,to,code,opening.effective_from,to,code,opening.effective_from,to).first();
+        closingBalance=Number(opening.amount)+Number(cumulative.cash_in||0)-Number(cumulative.cash_out||0);
+      }
+      cashSummary.push({fundCode:code,openingBalance:opening?Number(opening.amount):null,
+        openingDate:opening?opening.effective_from:null,paymentIn,otherIn,expenseOut,otherOut,
+        totalIn:paymentIn+otherIn,totalOut:expenseOut+otherOut,
+        periodMovement:paymentIn+otherIn-expenseOut-otherOut,closingBalance,missingOpening:!opening});
+    }
+    return reply({ok:true,from,to,fundCode,direction,status:state,transactions:rows.results||[],cashSummary});
   }
 
 
