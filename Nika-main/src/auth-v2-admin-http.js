@@ -273,11 +273,12 @@ export async function handleAdminV2(request, env, url) {
     if (!['monthly','owner'].includes(fundCode) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) throw err(400,'INVALID_CHARGE_PERIOD','نوع شارژ یا ماه معتبر نیست');
     const [year,month]=period.split('-').map(Number), start=period+'-01';
     const end=period+'-'+String(new Date(Date.UTC(year,month,0)).getUTCDate()).padStart(2,'0');
+    const startAt=start+'T00:00:00Z', endExclusiveAt=new Date(Date.UTC(year,month,1)).toISOString().slice(0,19)+'Z';
     const fund=await env.DB_V2.prepare('SELECT id,title,liable_relation FROM funds WHERE code=? AND is_active=1').bind(fundCode).first();
     if(!fund) throw err(404,'FUND_NOT_FOUND','صندوق پیدا نشد');
     const rate=await env.DB_V2.prepare('SELECT id,amount_per_unit,valid_from FROM fund_rates WHERE fund_id=? AND valid_from<=? AND (valid_to IS NULL OR valid_to>?) ORDER BY valid_from DESC LIMIT 1').bind(fund.id,start,start).first();
     if(!rate) throw err(409,'FUND_RATE_NOT_FOUND','برای ماه انتخاب‌شده نرخ معتبری ثبت نشده است');
-    const eligible=await env.DB_V2.prepare('SELECT u.id AS unit_id,u.code,m.user_id FROM units u JOIN unit_memberships m ON m.unit_id=u.id AND m.relation=? AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>?) WHERE u.status=\'active\' ORDER BY u.code').bind(fund.liable_relation,start,end).all();
+    const eligible=await env.DB_V2.prepare('SELECT u.id AS unit_id,u.code,m.user_id FROM units u JOIN unit_memberships m ON m.unit_id=u.id AND m.relation=? AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>=?) WHERE u.status=\'active\' ORDER BY u.code').bind(fund.liable_relation,startAt,endExclusiveAt).all();
     const existing=await env.DB_V2.prepare('SELECT unit_id FROM charges WHERE fund_id=? AND period=?').bind(fund.id,period).all();
     const existingIds=new Set((existing.results||[]).map(x=>x.unit_id)), rows=eligible.results||[];
     const active=await env.DB_V2.prepare('SELECT id,code FROM units WHERE status=\'active\' ORDER BY code').bind().all();
@@ -296,11 +297,12 @@ export async function handleAdminV2(request, env, url) {
     if(!['monthly','owner'].includes(fundCode)||!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) throw err(400,'INVALID_CHARGE_PERIOD','نوع شارژ یا ماه معتبر نیست');
     const [year,month]=period.split('-').map(Number), start=period+'-01';
     const end=period+'-'+String(new Date(Date.UTC(year,month,0)).getUTCDate()).padStart(2,'0');
+    const startAt=start+'T00:00:00Z', endExclusiveAt=new Date(Date.UTC(year,month,1)).toISOString().slice(0,19)+'Z';
     const fund=await env.DB_V2.prepare('SELECT id,liable_relation FROM funds WHERE code=? AND is_active=1').bind(fundCode).first();
     if(!fund) throw err(404,'FUND_NOT_FOUND','صندوق پیدا نشد');
     const rate=await env.DB_V2.prepare('SELECT id,amount_per_unit FROM fund_rates WHERE fund_id=? AND valid_from<=? AND (valid_to IS NULL OR valid_to>?) ORDER BY valid_from DESC LIMIT 1').bind(fund.id,start,start).first();
     if(!rate) throw err(409,'FUND_RATE_NOT_FOUND','برای ماه انتخاب‌شده نرخ معتبری ثبت نشده است');
-    const eligible=await env.DB_V2.prepare('SELECT u.id AS unit_id,u.code,m.user_id FROM units u JOIN unit_memberships m ON m.unit_id=u.id AND m.relation=? AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>?) WHERE u.status=\'active\' ORDER BY u.code').bind(fund.liable_relation,start,end).all();
+    const eligible=await env.DB_V2.prepare('SELECT u.id AS unit_id,u.code,m.user_id FROM units u JOIN unit_memberships m ON m.unit_id=u.id AND m.relation=? AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>=?) WHERE u.status=\'active\' ORDER BY u.code').bind(fund.liable_relation,startAt,endExclusiveAt).all();
     const existing=await env.DB_V2.prepare('SELECT unit_id FROM charges WHERE fund_id=? AND period=?').bind(fund.id,period).all();
     const ids=new Set((existing.results||[]).map(x=>x.unit_id)), toIssue=(eligible.results||[]).filter(x=>!ids.has(x.unit_id));
     if(!toIssue.length) return reply({ok:true,created:0,skippedAlreadyIssued:ids.size,period,fundCode,totalAmount:0});
