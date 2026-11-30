@@ -48,6 +48,21 @@ body{background:#f3f5f8;font-family:inherit}.v2-preview{max-width:460px;margin:8
 <button id="v2RoleRefresh" class="v2-btn" type="button" style="margin-top:8px;background:#667085">به‌روزرسانی فهرست کاربران</button>
 <p id="v2RoleStatus" class="v2-error" role="status"></p>
 </details>
+<details id="v2BuildingPanel" class="v2-setup v2-hide">
+<summary>اطلاعات ساختمان و مدیریت واحدها</summary>
+<p class="v2-muted">مشخصات عمومی ساختمان و وضعیت ۳۲ واحد را مشاهده و ویرایش کنید. ساختار ۸ طبقه و ۴ واحد در هر طبقه ثابت است.</p>
+<label for="v2BuildingName">نام ساختمان</label><input id="v2BuildingName" class="v2-field" maxlength="120">
+<label for="v2BuildingAddress">نشانی ساختمان</label><input id="v2BuildingAddress" class="v2-field" maxlength="300">
+<label for="v2BuildingType">نوع ساختمان</label><select id="v2BuildingType" class="v2-field">
+<option value="residential">مسکونی</option><option value="commercial">تجاری</option><option value="mixed">مختلط</option>
+</select>
+<label for="v2BuildingNotes">توضیحات</label><textarea id="v2BuildingNotes" class="v2-field" rows="3" maxlength="1000"></textarea>
+<button id="v2BuildingSave" class="v2-btn" type="button">ذخیره مشخصات ساختمان</button>
+<p id="v2BuildingStatus" class="v2-error" role="status"></p>
+<hr>
+<button id="v2UnitsRefresh" class="v2-btn" type="button" style="background:#667085">نمایش / تازه‌سازی فهرست ۳۲ واحد</button>
+<div id="v2UnitsList" class="v2-muted" aria-live="polite"></div>
+</details>
 <details id="v2ChairTransferPanel" class="v2-setup v2-hide">
 <summary>انتقال ریاست هیئت‌مدیره</summary>
 <p class="v2-muted">جانشین باید مالک یا ساکن فعلی یکی از واحدها باشد. پس از انتقال، دسترسی ریاست به حساب جدید منتقل می‌شود.</p>
