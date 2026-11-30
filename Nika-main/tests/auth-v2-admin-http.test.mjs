@@ -126,3 +126,41 @@ test('v2 admin routes never fall back to legacy DB and bootstrap requires config
       { DB_V2, V2_BOOTSTRAP_TOKEN: secret }, url(path)), { status: 403, code: 'BOOTSTRAP_FORBIDDEN' });
   } finally { DB_V2.raw.close(); }
 });
+
+
+test('v2 building profile and 32 units are chair-managed through isolated DB_V2 routes', async () => {
+  const DB_V2 = createDB({ migrationsDir: 'migrations-v2' });
+  const env = { DB_V2, V2_BOOTSTRAP_TOKEN: secret };
+  try {
+    const bootPath = '/api/v2/admin/bootstrap';
+    await handleAdminV2(request(bootPath, { method:'POST', bootstrap:true,
+      body:{ unitCode:'101', relation:'owner', fullName:'رئیس ساختمان', mobile:'09120000001' }
+    }), env, url(bootPath));
+    const loginPath='/api/v2/auth/login';
+    const login=await handleAuthV2(request(loginPath,{method:'POST',
+      body:{username:'101',password:'09120000001'}}),env,url(loginPath));
+    const token=login.headers.get('Set-Cookie').match(/nika_v2_session=([^;]+)/)[1];
+    const cookie='nika_v2_session='+token;
+    const buildingPath='/api/v2/admin/building';
+    const before=await handleAdminV2(request(buildingPath,{cookie}),env,url(buildingPath));
+    assert.equal(before.status,200);
+    assert.equal((await before.json()).building.building_name,'نیکا');
+    const saved=await handleAdminV2(request(buildingPath,{method:'PUT',cookie,
+      body:{buildingName:'نیکا آزمایشی',address:'نشانی تست',buildingType:'mixed',notes:'توضیح آزمایشی'}
+    }),env,url(buildingPath));
+    assert.equal((await saved.json()).building.address,'نشانی تست');
+    const unitsPath='/api/v2/admin/units';
+    const listed=await handleAdminV2(request(unitsPath,{cookie}),env,url(unitsPath));
+    const unitData=await listed.json();
+    assert.equal(unitData.units.length,32);
+    assert.equal(unitData.units[0].code,'101');
+    const patchPath='/api/v2/admin/units/101';
+    const patched=await handleAdminV2(request(patchPath,{method:'PATCH',cookie,
+      body:{areaSqm:125.5,status:'active'}
+    }),env,url(patchPath));
+    assert.equal((await patched.json()).unit.area_sqm,125.5);
+    await assert.rejects(() => handleAdminV2(request(buildingPath,{method:'PUT',
+      body:{buildingName:'غیرمجاز',address:'',buildingType:'mixed',notes:''}
+    }),env,url(buildingPath)), {status:401});
+  } finally { DB_V2.raw.close(); }
+});
