@@ -309,7 +309,7 @@ test('chair succession closes the former tenure and opens the successor tenure i
   const { transferChairV2 } = await import('../src/auth-v2.js');
   let captured = [];
   const db = {
-    prepare(sql) { return { bind(...args) { return { sql, args }; }; },
+    prepare(sql) { return { bind(...args) { return { sql, args }; } };
     async batch(statements) {
       captured = statements;
       return statements.map(() => ({ meta: { changes: 1 } }));
