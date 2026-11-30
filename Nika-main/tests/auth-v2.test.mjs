@@ -124,7 +124,7 @@ test('loginV2 authenticates unit number + registered mobile and stores only a to
   const db = { prepare(sql) { return { bind(...args) { return {
     async first() {
       calls.push({ sql, args, kind: 'first' });
-      if (sql.includes('SELECT id FROM users WHERE username=')) return { id: 7 };
+      if (sql.includes('FROM unit_memberships m') && sql.includes('SELECT DISTINCT u.id')) return { id: 7 };
       if (sql.includes('password_hash,password_salt,password_iterations')) {
         return { password_hash, password_salt: salt, password_iterations: 100000 };
       }
@@ -134,7 +134,7 @@ test('loginV2 authenticates unit number + registered mobile and stores only a to
     },
     async all() {
       calls.push({ sql, args, kind: 'all' });
-      if (sql.includes('SELECT id FROM users WHERE username=')) return { results: [{ id: 7 }] };
+      if (sql.includes('FROM unit_memberships m') && sql.includes('SELECT DISTINCT u.id')) return { results: [{ id: 7 }] };
       return { results: [] };
     },
     async run() { calls.push({ sql, args, kind: 'run' }); return { success: true }; }
@@ -158,12 +158,12 @@ test('loginV2 rejects a wrong password and does not create a session', async () 
   const calls = [];
   const db = { prepare(sql) { return { bind(...args) { return {
     async first() {
-      if (sql.includes('SELECT id FROM users WHERE username=')) return { id: 7 };
+      if (sql.includes('FROM unit_memberships m') && sql.includes('SELECT DISTINCT u.id')) return { id: 7 };
       if (sql.includes('password_hash,password_salt,password_iterations')) return { password_hash, password_salt: salt, password_iterations: 100000 };
       return null;
     },
     async all() {
-      if (sql.includes('SELECT id FROM users WHERE username=')) return { results: [{ id: 7 }] };
+      if (sql.includes('FROM unit_memberships m') && sql.includes('SELECT DISTINCT u.id')) return { results: [{ id: 7 }] };
       return { results: [] };
     },
     async run() { calls.push(sql); return { success: true }; }
@@ -240,4 +240,18 @@ test('provisionUnitMemberV2 rejects invalid mobile before database access', asyn
     unitCode: '101', relation: 'owner', fullName: 'کاربر', mobile: 'bad'
   }), { name: 'TypeError', message: 'INVALID_UNIT_MEMBER' });
   assert.equal(queries, 0);
+});
+
+test('loginV2 excludes accounts whose unit membership has ended', async () => {
+  const { loginV2 } = await import('../src/auth-v2.js');
+  const calls = [];
+  const db = { prepare(sql) { return { bind(...args) { return {
+    async all() { calls.push({ sql, args }); return { results: [] }; },
+    async first() { return null; },
+    async run() { throw new Error('must not create session'); }
+  }; } }; } };
+  assert.equal(await loginV2(db, '101', '09123456789', { nowSeconds: NOW }), null);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].sql, /m\.valid_to IS NULL OR m\.valid_to>\?/);
+  assert.deepEqual(calls[0].args, ['101', '101', nowIso, nowIso]);
 });
