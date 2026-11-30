@@ -164,3 +164,24 @@ CREATE TABLE resolutions (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX ix_resolutions_status ON resolutions(status,due_date);
+
+
+-- Delegation is limited to the three assignable management responsibilities.
+-- The chair's constitutional authority is tenure-based and cannot be delegated.
+CREATE TRIGGER trg_delegation_role_allowed_ins
+BEFORE INSERT ON manager_delegations
+WHEN (SELECT code FROM roles WHERE id=NEW.delegator_role_id)
+     NOT IN ('board_member','exec_manager','finance_manager')
+BEGIN SELECT RAISE(ABORT,'DELEGATION_ROLE_NOT_ALLOWED'); END;
+
+CREATE TRIGGER trg_delegation_role_allowed_upd
+BEFORE UPDATE OF delegator_role_id,delegator_user_id,delegate_user_id ON manager_delegations
+WHEN (SELECT code FROM roles WHERE id=NEW.delegator_role_id)
+     NOT IN ('board_member','exec_manager','finance_manager')
+BEGIN SELECT RAISE(ABORT,'DELEGATION_ROLE_NOT_ALLOWED'); END;
+
+CREATE TRIGGER trg_delegation_users_active_ins
+BEFORE INSERT ON manager_delegations
+WHEN NOT EXISTS(SELECT 1 FROM users WHERE id=NEW.delegator_user_id AND status='active')
+  OR NOT EXISTS(SELECT 1 FROM users WHERE id=NEW.delegate_user_id AND status='active')
+BEGIN SELECT RAISE(ABORT,'DELEGATION_USER_INACTIVE'); END;
