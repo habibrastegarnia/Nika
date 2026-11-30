@@ -139,3 +139,25 @@ Production acceptance requires: reviewed implementation and supply chain; OWASP-
 ### Decision
 
 Proceed with a source and test review of a pinned Argon2id-WASM candidate as a non-production proof of concept. Do not yet implement it in the application, alter migrations, provision a Cloudflare resource, or connect it to login. If the intended Workers plan cannot safely meet the measured CPU budget, use a dedicated authentication/KDF service rather than weakening the password policy.
+
+
+## Argon2id WASM candidate screening (2026-11-30)
+
+### Candidate inspected: argon2w
+
+Repository: https://github.com/orgShtora/argon2w
+
+The repository documents a Cloudflare Workers integration using a compiled Wasm module and standard Argon2id PHC strings. Its README explicitly warns that costs must be tested against the actual plan budget and reports a Free-plan experimental profile measurement reaching 11 ms against a 10 ms CPU ceiling. This is useful as a lead, not independent evidence that a secure profile fits Nika's workload.
+
+The candidate is **not approved for adoption** at this time:
+
+- The repository currently shows only 6 commits and 2 GitHub stars; the npm package is version 0.0.2. These counts do not prove insecurity, but indicate a very young dependency with limited public adoption history.
+- The repository page identifies the project as `orgShtora/argon2w`, while its package metadata points to `Hallaxius/argon2w`; the README's displayed npm package names also differ in places. This ownership/repository identity discrepancy must be resolved against the actual npm publisher and release provenance before installation.
+- The package declares Node.js >=24 for its Node runtime path. It may still provide a Workers-specific Wasm export, but Nika's current GitHub test setup and source compatibility need explicit validation.
+- A README and a demo are not a security audit. The C/PHC upstream provenance, exact source revision, build reproducibility, compiler flags, Wasm artifact correspondence, test vectors, error handling and security response process remain to be independently reviewed.
+
+### Screening outcome
+
+Keep Argon2id-WASM as the preferred technical direction, but do not add this package to Nika's dependencies and do not write production auth code against it yet. First resolve the package identity/provenance, compare a mature and actively maintained implementation, and independently verify the Wasm artifact against published Argon2id test vectors. Then build a throwaway Worker benchmark using synthetic inputs only. The test must use the exact intended Workers plan and the intended secure profile; an experimental low-cost profile is not acceptable evidence.
+
+No dependency was installed. No application source, package manifest, migration, Worker, D1 database, secret, or deployment was changed during this screening.
