@@ -321,11 +321,11 @@ export async function handleAdminV2(request, env, url) {
   if (url.pathname === '/api/v2/admin/units' && request.method === 'GET') {
     if (!(user.roles || []).includes('chair')) throw err(403, 'CHAIR_REQUIRED', 'فقط رئیس فعلی هیئت‌مدیره مجاز است');
     const result = await env.DB_V2.prepare(`SELECT u.id,u.code,u.floor,u.area_sqm,u.status,
-      (SELECT COUNT(*) FROM unit_memberships m WHERE m.unit_id=u.id AND m.valid_to IS NULL) AS member_count,
+      (SELECT COUNT(*) FROM unit_memberships m WHERE m.unit_id=u.id AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>?)) AS member_count,
       (SELECT GROUP_CONCAT(x.full_name || CASE x.relation WHEN 'owner' THEN ' (مالک)' ELSE ' (ساکن)' END, '، ')
        FROM (SELECT a.full_name,m.relation FROM unit_memberships m JOIN users a ON a.id=m.user_id
-         WHERE m.unit_id=u.id AND m.valid_to IS NULL ORDER BY m.relation) x) AS members
-      FROM units u ORDER BY u.floor,u.code`).bind().all();
+         WHERE m.unit_id=u.id AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>?) ORDER BY m.relation) x) AS members
+      FROM units u ORDER BY u.floor,u.code`).bind(now,now,now,now).all();
     return reply({ ok: true, units: result.results || [] });
   }
 

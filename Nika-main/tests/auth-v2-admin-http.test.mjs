@@ -190,10 +190,14 @@ test('v2 building profile and 32 units are chair-managed through isolated DB_V2 
     }),env,url(buildingPath));
     assert.equal((await saved.json()).building.address,'نشانی تست');
     const unitsPath='/api/v2/admin/units';
+    const chairId=(await DB_V2.prepare("SELECT id FROM users WHERE username='101'").first()).id;
+    await DB_V2.prepare("INSERT INTO unit_memberships(unit_id,user_id,relation,valid_from,valid_to,created_at) VALUES((SELECT id FROM units WHERE code='101'),?,'resident',?,'2099-12-31T23:59:59Z',?)").bind(chairId,iso,iso).run();
     const listed=await handleAdminV2(request(unitsPath,{cookie}),env,url(unitsPath));
     const unitData=await listed.json();
     assert.equal(unitData.units.length,32);
     assert.equal(unitData.units[0].code,'101');
+    assert.equal(unitData.units[0].member_count,2);
+    assert.match(unitData.units[0].members,/ساکن/);
     const patchPath='/api/v2/admin/units/101';
     const patched=await handleAdminV2(request(patchPath,{method:'PATCH',cookie,
       body:{areaSqm:125.5,status:'active'}
