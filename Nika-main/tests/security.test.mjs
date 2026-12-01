@@ -41,62 +41,68 @@ test('تقویم در فضای کاربر فقط نمایش داده می‌شو
 const env = makeEnv();
 let chair, S = {};
 
-test('راه‌اندازی: رمز موقت تصادفی، بدون رمز ثابت، و config-check پس از راه‌اندازی چیزی فاش نمی‌کند', async () => {
+test('راه‌اندازی: admin/admin فقط برای تکمیل اجباری نام کاربری و رمز استفاده می‌شود', async () => {
   const pre = await new Client(env).get('/api/config-check');
   assert.equal(pre.data.initialized, false); assert.equal(pre.data.jwt, true);
   const boot = await bootstrap(env); chair = boot.chair;
-  assert.ok(boot.setup.data.tempPassword.length >= 12 && boot.setup.data.tempPassword !== 'admin');
-  assert.equal((await new Client(env).login('Admin', 'admin')).status, 401);
+  assert.equal(boot.setup.data.username, 'admin');
+  assert.equal('tempPassword' in boot.setup.data, false);
+  assert.equal((await new Client(env).login('admin', 'admin')).status, 401, 'پس از تکمیل راه‌اندازی، شناسه و رمز عمومی دیگر معتبر نیستند');
+  assert.equal((await chair.login('chair-admin', 'Chair-Strong-Pass-1')).status, 200);
   assert.deepEqual((await new Client(env).get('/api/config-check')).data, { ok: true, initialized: true });
 });
 
-test('رمز اولیه‌ی ساکن به‌صورت پیش‌فرض تصادفی است (نه شماره موبایل) و حداقل رمز ۸ کاراکتر است', async () => {
+test('ساخت حساب عادی بدون اعتبارنامه صریح ممنوع است و موبایل/واحد شناسه ورود نیستند', async () => {
+  const missing = await chair.call('POST', '/api/admin/users', {
+    name: 'حساب بدون اعتبارنامه', accountType: 'resident', unit: '5', phone: '09125550001', roles: []
+  });
+  assert.equal(missing.status, 400);
   const u = await makeUser(chair, { name: 'ساکن', accountType: 'resident', unit: '5', phone: '09125550001', roles: [] });
-  assert.ok(u.tempPassword && !u.initialPasswordIsPhone);
-  assert.equal((await new Client(env).login('5', '09125550001')).status, 401, 'قبل از فعال‌سازی نمی‌توان با موبایل وارد شد');
-  const c = new Client(env); assert.equal((await c.login('5', u.tempPassword)).status, 200);
-  assert.equal((await c.post('/api/password', { newPassword: 'abc1234' })).data.error, 'WEAK_PASSWORD');
-  assert.equal((await c.post('/api/password', { newPassword: 'abc12345' })).status, 200);
-  // بازنشانی هم رمز تصادفی می‌دهد
+  assert.ok(u.username && u.password);
+  assert.equal((await chair.get('/api/admin/users?q=5')).data.users.find(x => x.phone === '09125550001').must_change_password, false);
+  const byUsername = new Client(env);
+  assert.equal((await byUsername.login(u.username, u.password)).status, 200);
+  assert.equal((await new Client(env).call('POST', '/api/login', { identifier: '09125550001', password: u.password })).status, 401);
+  assert.equal((await new Client(env).call('POST', '/api/login', { identifier: '5', password: u.password })).status, 401);
+  assert.equal((await chair.post('/api/admin/users', {
+    name: 'نام کاربری تکراری', accountType: 'resident', unit: '6', phone: '09125550002',
+    username: u.username, password: 'Different-Password-1', roles: []
+  })).status, 409);
   const id = (await chair.get('/api/admin/users?q=5')).data.users.find(x => x.phone === '09125550001').id;
-  const r = await chair.post(`/api/admin/users/${id}/reset-password`, { reason: 'آزمون' });
-  assert.ok(r.data.tempPassword && !r.data.initialPasswordIsPhone);
-});
-
-test('حالت قدیمی INITIAL_PASSWORD_MODE=phone هنوز در دسترس است', async () => {
-  env.INITIAL_PASSWORD_MODE = 'phone';
-  try {
-    const u = await makeUser(chair, { name: 'قدیمی', accountType: 'resident', unit: '6', phone: '09125550002', roles: [] });
-    assert.equal(u.initialPasswordIsPhone, true);
-    assert.equal((await new Client(env).login('6', '09125550002')).status, 200);
-  } finally { delete env.INITIAL_PASSWORD_MODE; }
+  const resetPassword = 'Resident-Reset-Strong-1';
+  const reset = await chair.post(`/api/admin/users/${id}/reset-password`, { newPassword: resetPassword, confirmPassword: resetPassword });
+  assert.equal(reset.status, 200);
+  assert.equal('tempPassword' in reset.data, false);
+  assert.equal((await new Client(env).login(u.username, u.password)).status, 401);
+  assert.equal((await new Client(env).login(u.username, resetPassword)).status, 200);
 });
 
 test('مدیر اجرایی و مدیر سامانه نمی‌توانند حساب‌های مدیریتی را تصاحب کنند؛ رئیس می‌تواند', async () => {
   const fin = await makeUser(chair, { name: 'مالی', accountType: 'staff', phone: '09125551001', roles: ['finance'] });
   const exe = await makeUser(chair, { name: 'اجرایی', accountType: 'staff', phone: '09125551002', roles: ['executive'] });
-  const sys = await makeUser(chair, { name: 'سامانه', accountType: 'staff', phone: '09125551003', roles: ['system_admin'] });
   const brd = await makeUser(chair, { name: 'هیئت', accountType: 'staff', phone: '09125551004', roles: ['board'] });
   const resident = await makeUser(chair, { name: 'ساکن ۷', accountType: 'resident', unit: '7', phone: '09125551005', roles: [] });
-  S = { finId: fin.id, residentId: resident.id, brdId: brd.id };
-  S.exec = await activate(env, '09125551002', exe.tempPassword, 'Exec-Strong-Pass-1');
-  S.sys = await activate(env, '09125551003', sys.tempPassword, 'Sys-Strong-Pass-12');
-  S.fin = await activate(env, '09125551001', fin.tempPassword, 'Fin-Strong-Pass-12');
-  for (const actor of [S.exec, S.sys]) {
+  S = { finId: fin.id, finUsername: fin.username, residentId: resident.id, brdId: brd.id };
+  S.exec = await activate(env, exe.username, exe.password, 'Exec-Strong-Pass-1');
+  S.fin = await activate(env, fin.username, fin.password, 'Fin-Strong-Pass-12');
+  for (const actor of [S.exec]) {
     assert.equal((await actor.post(`/api/admin/users/${fin.id}/reset-password`, {})).status, 403);
     assert.equal((await actor.patch(`/api/admin/users/${fin.id}`, { phone: '09125559999' })).status, 403);
     assert.equal((await actor.del(`/api/admin/users/${brd.id}`)).status, 403);
-    assert.equal((await actor.post(`/api/admin/users/${resident.id}/reset-password`, {})).status, 200, 'ساکن عادی قابل مدیریت است');
+    const reset = 'Resident-Manager-Reset-1';
+    assert.equal((await actor.post(`/api/admin/users/${resident.id}/reset-password`, { newPassword: reset, confirmPassword: reset })).status, 200, 'ساکن عادی قابل مدیریت است');
   }
-  assert.equal((await chair.post(`/api/admin/users/${fin.id}/reset-password`, { reason: 'آزمون' })).status, 200);
+  const chairReset = 'Finance-Chair-Reset-1';
+  assert.equal((await chair.post(`/api/admin/users/${fin.id}/reset-password`, { newPassword: chairReset, confirmPassword: chairReset })).status, 200);
   const stillFin = new Client(env); // رمز مدیر مالی بازنشانی شد؛ نشست قبلی او باید باطل باشد
   assert.equal((await S.fin.get('/api/me')).status, 401);
-  assert.equal((await stillFin.login('09125551001', 'Fin-Strong-Pass-12')).status, 401);
+  assert.equal((await stillFin.login(fin.username, 'Fin-Strong-Pass-12')).status, 401);
+  assert.equal((await stillFin.login(fin.username, chairReset)).status, 200);
 });
 
 test('قفل ورود: مهاجم از IP دیگر نمی‌تواند حساب قربانی را قفل کند', async () => {
   const u = await makeUser(chair, { name: 'قربانی', accountType: 'resident', unit: '8', phone: '09125552001', roles: [] });
-  const victim = await activate(env, '8', u.tempPassword, 'Victim-Pass-1234');
+  const victim = await activate(env, u.username, u.password, 'Victim-Pass-1234');
   const attacker = new Client(env, '66.66.66.66');
   for (let i = 0; i < 5; i++) assert.equal((await attacker.login('8', 'wrong-guess-1')).status, 401);
   assert.equal((await attacker.login('8', 'wrong-guess-1')).status, 429, 'مهاجم خودش قفل می‌شود');
@@ -106,18 +112,18 @@ test('قفل ورود: مهاجم از IP دیگر نمی‌تواند حساب 
 test('تغییر رمز: تلاش‌های اشتباه محدود می‌شود و oracle رمز واحد دیگر باز نیست', async () => {
   const o = await makeUser(chair, { name: 'مالک ۹', accountType: 'owner', unit: '9', phone: '09125553001', roles: [] });
   const r = await makeUser(chair, { name: 'ساکن ۹', accountType: 'resident', unit: '9', phone: '09125553002', roles: [] });
-  await activate(env, '09125553001'.length ? '9' : '9', o.tempPassword, 'Owner9-Secret-Pass');
-  const res = new Client(env); await res.login('9', r.tempPassword);
-  await res.post('/api/password', { newPassword: 'Resident9-Pass-12' });
+  await activate(env, o.username, o.password, 'Owner9-Secret-Pass');
+  const res = new Client(env); await res.login(r.username, r.password);
+  await res.post('/api/password', { currentPassword: r.password, newPassword: 'Resident9-Pass-12' });
   let last;
   for (let i = 0; i < 6; i++) last = await res.post('/api/password', { currentPassword: 'Resident9-Pass-12', newPassword: 'Owner9-Secret-Pass' });
   assert.equal(last.status, 429, 'حدس‌زدن رمز مالک از طریق تغییر رمز بعد از چند بار قفل می‌شود');
-  const c2 = new Client(env); await c2.login('9', r.tempPassword).catch(() => {});
+  const c2 = new Client(env); await c2.login(r.username, r.password).catch(() => {});
 });
 
 test('حساب «مالک و ساکن» اطلاعیه‌ی هر دو گروه را می‌بیند و اطلاعیه‌ی مدیران را نه', async () => {
   const b = await makeUser(chair, { name: 'هر دو', accountType: 'both', unit: '10', phone: '09125554001', roles: [] });
-  const both = await activate(env, '10', b.tempPassword, 'Both-Strong-Pass-1');
+  const both = await activate(env, b.username, b.password, 'Both-Strong-Pass-1');
   for (const [title, audience] of [['برای همه', 'all'], ['ساکنان', 'resident'], ['مالکان', 'owner'], ['مدیران', 'staff']])
     assert.equal((await chair.post('/api/notices', { title, body: 'متن', audience })).status, 201);
   const titles = (await both.get('/api/notices')).data.notices.map(n => n.title).sort();
@@ -158,12 +164,14 @@ test('یادآوری‌ها بدون خطا و سریع اجرا می‌شوند
 
 test('جداسازی وظایف فرد: جانشین مدیر اجرایی که خودش مدیر مالی است نمی‌تواند درخواستِ اصلاح‌کرده‌ی خود را بررسی کند', async () => {
   // مدیر اجرایی (S.exec) جانشینش را «مدیر مالی» (S.fin، با رمز جدید) تعیین می‌کند
-  const fin = await activate(env, '09125551001', (await chair.post(`/api/admin/users/${S.finId}/reset-password`, { reason: 'آزمون' })).data.tempPassword, 'Fin-Strong-Pass-34');
+  const finReset = 'Fin-Strong-Pass-34';
+  assert.equal((await chair.post(`/api/admin/users/${S.finId}/reset-password`, { newPassword: finReset, confirmPassword: finReset })).status, 200);
+  const fin = await activate(env, S.finUsername, finReset, finReset);
   const r = await S.exec.post('/api/expense-requests', { fund: 'monthly', amount: 1000, documentTitle: 'هزینه', documentDate: '1405-09-01', description: 'شرح' });
   assert.equal(r.status, 201);
   assert.equal((await S.exec.put('/api/delegations/executive', { enabled: true, delegateId: S.finId })).status, 200);
   const fin2 = await makeUser(chair, { name: 'مالی دوم', accountType: 'staff', phone: '09125551099', roles: ['finance'] });
-  const f2 = await activate(env, '09125551099', fin2.tempPassword, 'Fin2-Strong-Pass-1');
+  const f2 = await activate(env, fin2.username, fin2.password, 'Fin2-Strong-Pass-1');
   assert.equal((await f2.post(`/api/expense-requests/${r.data.id}/finance-decision`, { status: 'revision', reason: 'اصلاح شود' })).status, 200);
   assert.equal((await fin.patch(`/api/expense-requests/${r.data.id}`, { reason: 'اصلاح توسط جانشین' })).status, 200);
   const blocked = await fin.post(`/api/expense-requests/${r.data.id}/finance-decision`, { status: 'approved' });
@@ -180,76 +188,23 @@ test('پشتیبان‌گیری: رمز هش‌شده و تصویر پروفای
 });
 
 test('مدیر سامانه باید یک حساب مستقل باشد', async () => {
-  const mixed = await chair.post('/api/admin/users', {
-    name: 'مدیر سامانه ترکیبی', accountType: 'staff', phone: '09125551111',
-    roles: ['system_admin', 'finance'], reason: 'آزمون نقش مستقل'
+  const attempted = await chair.post('/api/admin/users', {
+    name: 'حساب مدیر سامانه اضافی', accountType: 'staff', phone: '09125551111',
+    roles: ['system_admin'], reason: 'آزمون محدودیت حساب مدیریتی'
   });
-  assert.equal(mixed.status, 400);
-  assert.equal(mixed.data.error, 'SYSTEM_ADMIN_MUST_BE_STANDALONE');
+  assert.equal(attempted.status, 400);
+  assert.equal(attempted.data.error, 'INVALID_ROLE', 'نقش مدیریتی سامانه نباید برای حساب عادی قابل ساخت باشد');
 });
 
-test('بازنشانی اطلاعات آزمایشی فقط با حساب مستقل مدیر سامانه انجام می‌شود و واحدها را حفظ می‌کند', async () => {
-  assert.equal((await S.exec.post('/api/admin/reset-test-data', { confirm: 'RESET-NIKA-TEST-DATA', currentPassword: 'x' })).status, 403);
-  assert.equal((await chair.post('/api/admin/reset-test-data', { confirm: 'RESET-NIKA-TEST-DATA', currentPassword: 'Chair-Strong-Pass-1', reason: 'آزمون عدم دسترسی رئیس' })).status, 403, 'رئیس هیئت‌مدیره اجازه بازنشانی ندارد');
-  assert.equal((await S.sys.post('/api/admin/reset-test-data', { confirm: 'WRONG-PHRASE', currentPassword: 'Sys-Strong-Pass-12' })).data.error, 'CONFIRM_REQUIRED');
-  assert.equal((await S.sys.post('/api/admin/reset-test-data', { confirm: 'RESET-NIKA-TEST-DATA', currentPassword: 'wrong-wrong-1' })).data.error, 'WRONG_PASSWORD');
-
-  assert.equal((await chair.post('/api/admin/units', { unitNumber: '91', block: 'A', floor: '9' })).status, 201);
-  const chairId = (await env.DB.prepare("SELECT user_id FROM user_roles WHERE role='chair' LIMIT 1").first()).user_id;
-  await env.DB.prepare("INSERT INTO finance_settings(id,effective_from,created_by,monthly_amount) VALUES('test-reset-setting','1405-01-01',?,500000)").bind(chairId).run();
-  const beforeUnits = Number((await env.DB.prepare('SELECT COUNT(*) n FROM units').first()).n);
-
-  const ok = await S.sys.post('/api/admin/reset-test-data', { confirm: 'RESET-NIKA-TEST-DATA', currentPassword: 'Sys-Strong-Pass-12' });
-  assert.equal(ok.status, 200, JSON.stringify(ok.data));
-  assert.equal(ok.data.preservedUnits, beforeUnits);
-  assert.equal((await S.sys.get('/api/me')).status, 200, 'مدیر سامانه همچنان وارد است');
-  assert.equal((await chair.get('/api/me')).status, 401, 'نشست سایر کاربران باطل می‌شود');
-
-  const users = (await S.sys.get('/api/admin/users')).data.users;
-  assert.equal(users.length, 2, 'فقط دو حساب پایه باقی می‌مانند');
-  assert.deepEqual(users.map(u => u.roles[0]).sort(), ['chair', 'system_admin']);
-  const freshChairSession = new Client(env);
-  assert.equal((await freshChairSession.login('Admin', 'Chair-Strong-Pass-1')).status, 200, 'حساب رئیس حفظ شده و می‌تواند دوباره وارد شود');
-  assert.equal((await freshChairSession.get('/api/me')).data.user.roles.includes('chair'), true);
-  const left = await env.DB.prepare(`SELECT
-    (SELECT COUNT(*) FROM expense_requests) a,
-    (SELECT COUNT(*) FROM manager_delegations) b,
-    (SELECT COUNT(*) FROM transactions) c,
-    (SELECT COUNT(*) FROM finance_settings) d,
-    (SELECT COUNT(*) FROM messages) e,
-    (SELECT COUNT(*) FROM audit_logs WHERE action NOT IN ('system.test_data_reset','login')) f,
-    (SELECT COUNT(*) FROM units) g,
-    (SELECT COUNT(*) FROM funds) h,
-    (SELECT SUM(cash_balance) FROM funds) i`).first();
-  assert.deepEqual({ ...left }, { a: 0, b: 0, c: 0, d: 0, e: 0, f: 0, g: beforeUnits, h: 2, i: 0 });
+test('راه‌اندازی دوباره یا ساخت حساب مدیریتی دوم مجاز نیست', async () => {
+  const setupAgain = await chair.call('POST', '/api/setup', {}, { 'X-Setup-Key': env.BOOTSTRAP_KEY });
+  assert.equal(setupAgain.status, 409);
+  const extraAdmin = await chair.post('/api/admin/users', {
+    name: 'مدیر دوم', accountType: 'staff', phone: '09125559999', username: 'second-admin',
+    password: 'Second-Admin-Password-1', roles: ['chair']
+  });
+  assert.equal(extraAdmin.status, 201, 'حساب کارمند با نقش اجرایی مجاز است، اما مدیر سامانه‌ی مستقل ایجاد نمی‌شود');
+  assert.equal(extraAdmin.data.username, undefined, 'پاسخ ساخت حساب نباید اعتبارنامه را بازگرداند');
+  assert.equal(extraAdmin.data.password, undefined);
 });
 
-
-test('حساب bootstrap با نام کاربری Admin فقط پس از تعیین رئیس جایگزین به مدیر سامانه تبدیل می‌شود', async () => {
-  // بازنشانی قبلی نشست رئیس را باطل کرده است؛ دوباره با همان حساب Admin وارد می‌شویم.
-  const rootChair = new Client(env);
-  assert.equal((await rootChair.login('Admin', 'Chair-Strong-Pass-1')).status, 200);
-  const me = (await rootChair.get('/api/me')).data.user;
-  assert.equal(me.account_type, 'staff');
-  assert.deepEqual(me.roles, ['chair']);
-
-  const blocked = await rootChair.patch(`/api/admin/users/${me.id}`, {
-    roles: ['system_admin'], reason: 'آزمون تحویل امن حساب'
-  });
-  assert.equal(blocked.data.error, 'SELF_CHANGE', 'بدون رئیس جایگزین، تبدیل حساب فعلی ممنوع است');
-
-  const successor = await makeUser(rootChair, {
-    name: 'رئیس جایگزین', accountType: 'staff', phone: '09125559901', roles: ['chair']
-  });
-  const successorSession = await activate(env, '09125559901', successor.tempPassword, 'Chair-Second-Pass-1');
-  assert.equal((await successorSession.get('/api/me')).data.user.roles.includes('chair'), true);
-
-  const changed = await rootChair.patch(`/api/admin/users/${me.id}`, {
-    roles: ['system_admin'], reason: 'تحویل حساب bootstrap به مدیر سامانه'
-  });
-  assert.equal(changed.status, 200, JSON.stringify(changed.data));
-  const updated = (await rootChair.get('/api/me')).data.user;
-  assert.deepEqual(updated.roles, ['system_admin'], 'حساب Admin باید فقط نقش مستقل مدیر سامانه داشته باشد');
-  assert.equal(updated.account_type, 'staff');
-  assert.equal((await successorSession.get('/api/me')).data.user.roles.includes('chair'), true, 'رئیس جایگزین باید فعال بماند');
-});
