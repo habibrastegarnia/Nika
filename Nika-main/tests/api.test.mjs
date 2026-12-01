@@ -113,36 +113,38 @@ test('بدون کوکی/CSRF: درخواست رد می‌شود', async () => {
   assert.equal(badOrigin.status, 403);
 });
 
-test('ساخت کاربران: رمز موقت کارکنان و رمز اولیه شماره موبایل برای مالک/ساکن', async () => {
+test('ساخت کاربران: نام کاربری و رمز عبور را مدیر صریحاً تعیین می‌کند', async () => {
+  const missing = await chair.call('POST', '/api/admin/users', { name: 'بدون اعتبارنامه', accountType: 'resident', unit: '90', phone: '09120000090', roles: [] });
+  assert.equal(missing.status, 400, 'ساخت حساب بدون نام کاربری و رمز عبور ممنوع است');
   let r = await chair.post('/api/admin/users', { name: 'مدیر ساختمان', accountType: 'staff', phone: '09120000010', roles: ['executive'], reason: 'آزمون مجوز مدیریت کاربران' });
-  assert.equal(r.status, 201); assert.ok(r.data.tempPassword.length >= 12); ids.adminTemp = r.data.tempPassword; ids.adminId = r.data.id;
+  assert.equal(r.status, 201); assert.equal('tempPassword' in r.data, false); ids.adminTemp = r.testCredentials.password; ids.adminId = r.data.id;
   r = await chair.post('/api/admin/users', { name: 'مدیر مالی', accountType: 'staff', phone: '09120000011', roles: ['finance'], reason: 'آزمون مجوز مدیریت کاربران' });
-  ids.finTemp = r.data.tempPassword; ids.finId = r.data.id;
+  ids.finTemp = r.testCredentials.password; ids.finId = r.data.id;
   r = await chair.post('/api/admin/users', { name: 'مدیر اجرایی', accountType: 'staff', phone: '09120000012', roles: ['executive'], reason: 'آزمون مجوز مدیریت کاربران' });
-  ids.execTemp = r.data.tempPassword;
+  ids.execTemp = r.testCredentials.password;
   for (const [unit, phone, type] of [['12', '09121111111', 'resident'], ['12', '09122222222', 'owner'], ['13', '09123333333', 'resident']]) {
     r = await chair.post('/api/admin/users', { name: `کاربر ${unit}-${type}`, accountType: type, unit: unit === '12' ? '۱۲' : unit, phone: phone.replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]), roles: [], reason: 'آزمون مجوز مدیریت کاربران' });
-    assert.equal(r.status, 201, JSON.stringify(r.data)); ids[`${unit}-${type}`] = phone;
+    assert.equal(r.status, 201, JSON.stringify(r.data)); ids[`${unit}-${type}`] = r.testCredentials.password;
   }
-  assert.equal((await chair.post('/api/admin/users', { name: 'تکراری', accountType: 'resident', unit: '12', phone: '09121111111', roles: [], reason: 'آزمون مجوز مدیریت کاربران' })).status, 409);
-  assert.equal((await chair.post('/api/admin/users', { name: 'بد', accountType: 'staff', phone: '123', roles: ['finance'], reason: 'آزمون مجوز مدیریت کاربران' })).status, 400);
+  assert.equal((await chair.post('/api/admin/users', { name: 'تکراری', accountType: 'resident', unit: '12', phone: '09121111111', roles: [] })).status, 409);
+  assert.equal((await chair.post('/api/admin/users', { name: 'بد', accountType: 'staff', phone: '123', roles: ['finance'] })).status, 400);
 });
 
-test('تغییر رمز اجباری: تا قبل از تغییر همه‌ی مسیرها بسته است', async () => {
+test('کاربران عادی با اعتبارنامه تعیین‌شده توسط مدیر از همان ابتدا فعال‌اند', async () => {
   assert.equal((await res1.login('resident', '09121111111', ids['12-resident'], '12')).status, 200);
-  const blocked = await res1.get('/api/notices'); assert.equal(blocked.status, 403); assert.equal(blocked.data.error, 'PASSWORD_CHANGE_REQUIRED');
-  assert.equal((await res1.get('/api/me')).data.user.must_change_password, true);
-  assert.equal((await res1.post('/api/password', { newPassword: '09121111111' })).status, 400);
-  assert.equal((await res1.post('/api/password', { newPassword: '1234567890123' })).status, 400);
-  assert.equal((await res1.post('/api/password', { newPassword: 'Resident-Pass-22' })).status, 200);
-  const oldLogin = new Client(); assert.equal((await oldLogin.login('resident', '09121111111', '09121111111', '12')).status, 401, 'رمز اولیه پس از تغییر دیگر معتبر نیست');
-  assert.equal((await res1.get('/api/notices')).status, 200);
   assert.equal((await res1.get('/api/me')).data.user.must_change_password, false);
+  assert.equal((await res1.get('/api/notices')).status, 200);
+  const legacyPhoneLogin = await res1.call('POST', '/api/login', { identifier: '09121111111', password: ids['12-resident'] });
+  assert.equal(legacyPhoneLogin.status, 401, 'شماره موبایل شناسه ورود نیست');
+  const legacyUnitLogin = await res1.call('POST', '/api/login', { identifier: '12', password: ids['12-resident'] });
+  assert.equal(legacyUnitLogin.status, 401, 'شماره واحد شناسه ورود نیست');
+  assert.equal((await res1.post('/api/password', { currentPassword: ids['12-resident'], newPassword: 'Resident-Pass-22' })).status, 200);
+  const oldLogin = new Client(); assert.equal((await oldLogin.login('resident', '09121111111', ids['12-resident'], '12')).status, 401, 'رمز قبلی پس از تغییر دیگر معتبر نیست');
 });
 
-async function activate(client, type, phone, temp, newPw, unit) {
-  assert.equal((await client.login(type, phone, temp, unit)).status, 200);
-  assert.equal((await client.post('/api/password', { newPassword: newPw })).status, 200);
+async function activate(client, type, phone, initialPassword, newPw, unit) {
+  assert.equal((await client.login(type, phone, initialPassword, unit)).status, 200);
+  assert.equal((await client.post('/api/password', { currentPassword: initialPassword, newPassword: newPw })).status, 200);
 }
 test('فعال‌سازی بقیه‌ی حساب‌ها', async () => {
   await activate(admin, 'staff', '09120000010', ids.adminTemp, 'Admin-Pass-4444');
