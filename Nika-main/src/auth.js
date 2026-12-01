@@ -1,6 +1,6 @@
 // احراز هویت، نشست، پروفایل، رمز عبور، آواتار و خلاصه‌ی نشان‌ها
 import { R } from './router.js';
-import { err, reply, readJson, str, optStr, phoneOrFail, normPhone, unitOrNull, passwordProblem, hashPassword, newSalt, safeEqual, signToken, verifyToken, audit } from './lib.js';
+import { err, reply, readJson, str, optStr, phoneOrFail, passwordProblem, hashPassword, newSalt, safeEqual, signToken, verifyToken, audit } from './lib.js';
 import { userPerms, delegatedPerms, can } from './perms.js';
 
 const SESSION_TTL = 60 * 60 * 24 * 7;
@@ -13,7 +13,7 @@ export const sessionCookie = (value, secure, maxAge) =>
 
 export async function loadUser(db, id) {
   const u = await db.prepare(
-    `SELECT u.id,u.unit_id,u.account_type,u.name,u.phone,u.email,u.gender,u.must_change_password,u.updated_at,
+    `SELECT u.id,u.unit_id,u.account_type,u.name,u.username,u.phone,u.email,u.gender,u.must_change_password,u.updated_at,
             (u.avatar_data IS NOT NULL) has_avatar,
             n.unit_number,n.block,n.floor,n.parking,n.notes unit_notes
      FROM users u LEFT JOIN units n ON n.id=u.unit_id WHERE u.id=? AND u.active=1`).bind(id).first();
@@ -34,7 +34,7 @@ export async function loadUser(db, id) {
   return {
     id: u.id, unit_id: u.unit_id, unit_number: u.unit_number || null,
     unit: u.unit_number ? { number: u.unit_number, block: u.block, floor: u.floor, parking: u.parking, notes: u.unit_notes } : null,
-    account_type: u.account_type, name: u.name, phone: u.phone, email: u.email, gender: u.gender || 'unspecified',
+    account_type: u.account_type, name: u.name, username: u.username, phone: u.phone, email: u.email, gender: u.gender || 'unspecified',
     must_change_password: !!u.must_change_password, has_avatar: !!u.has_avatar, avatar_v: u.updated_at,
     roles, delegatedRoles, ownPerms, delegatedPerms: delegated,
     perms: [...new Set([...ownPerms, ...delegated])]
@@ -84,10 +84,10 @@ R('POST', '/api/setup', { public: true }, async c => {
   // اعتبارنامه اولیه طبق سیاست محصول ثابت است؛ دسترسی عادی تا تعیین اعتبارنامه شخصی مسدود می‌ماند.
   const uid = crypto.randomUUID(), salt = newSalt(), initialPassword = 'admin', ph = await hashPassword(initialPassword, salt);
   const created = await c.db.prepare(
-    "INSERT INTO users(id,unit_id,account_type,name,phone,email,password_hash,password_salt,must_change_password) SELECT ?,NULL,'staff','مدیر اصلی','00000000000','admin',?,?,1 WHERE NOT EXISTS (SELECT 1 FROM users)"
+    "INSERT INTO users(id,unit_id,account_type,name,username,phone,email,password_hash,password_salt,must_change_password) SELECT ?,NULL,'staff','مدیر اصلی','admin','00000000000',NULL,?,?,1 WHERE NOT EXISTS (SELECT 1 FROM users)"
   ).bind(uid, ph, salt).run();
   if (!created.meta.changes) throw err(409, 'ALREADY_INITIALIZED', 'سامانه قبلاً راه‌اندازی شده است');
-  await c.db.prepare('INSERT INTO user_roles(user_id,role) VALUES(?,?)').bind(uid, 'chair').run();
+  await c.db.prepare('INSERT INTO user_roles(user_id,role) VALUES(?,?)').bind(uid, 'system_admin').run();
   await audit(c.db, uid, 'bootstrap', 'user', uid, { username: 'admin', initialCredential: true, forcedCredentialChange: true });
   return reply({ ok: true, username: 'admin', message: 'حساب مدیر اصلی با اعتبارنامه اولیه admin ساخته شد. در اولین ورود، نام کاربری و رمز عبور جدید تعیین کنید.' }, 201);
 });
@@ -97,30 +97,13 @@ R('POST', '/api/login', { public: true }, async c => {
   const identifier = typeof x.identifier === 'string' ? x.identifier.trim() : '';
   const password = typeof x.password === 'string' ? x.password : '';
   if (!identifier || !password || password.length > 128) throw err(400, 'INVALID_INPUT', 'شناسه ورود و رمز عبور را وارد کنید');
-  const isRootAdmin = identifier.toLowerCase() === 'admin';
-  const normalizedPhone = /^\+?[0-9۰-۹٠-٩]{8,15}$/.test(identifier) ? normPhone(identifier) : null;
-  const unit = unitOrNull(identifier);
+  const username = identifier.toLowerCase();
   const ip = c.request.headers.get('CF-Connecting-IP') || 'unknown';
   // قفل سه‌گانه: (شناسه+IP) سخت‌گیر، شناسه به‌تنهایی با سقف بالاتر، و IP به‌تنهایی.
   // قفل فقط بر اساس شناسه به مهاجم اجازه می‌داد با ۵ تلاش اشتباه از هر جا، حساب یک واحد را ۱۵ دقیقه قفل کند.
   const idLower = identifier.toLowerCase().slice(0, 64), idIpKey = `idip:${idLower}:${ip}`, idKey = `id:unified:${idLower}`, ipKey = `ip:${ip}`;
   await assertNotLocked(c.db, [idIpKey, idKey, ipKey], c.now);
-  let candidates = [];
-  if (isRootAdmin) {
-    const root = await c.db.prepare("SELECT * FROM users WHERE unit_id IS NULL AND account_type='staff' AND lower(email) IN ('admin','admin@nika.com') AND active=1").first();
-    if (root) candidates.push(root);
-  } else {
-    if (unit) {
-      const members = await c.db.prepare("SELECT u.* FROM users u JOIN units n ON n.id=u.unit_id WHERE n.unit_number=? AND u.account_type IN ('owner','resident') AND u.active=1 ORDER BY u.created_at").bind(unit).all();
-      candidates.push(...members.results);
-    }
-    if (normalizedPhone) {
-      const staff = await c.db.prepare("SELECT * FROM users WHERE unit_id IS NULL AND account_type='staff' AND phone=? AND active=1").bind(normalizedPhone).all();
-      candidates.push(...staff.results);
-    }
-    const staffByUsername = await c.db.prepare("SELECT * FROM users WHERE unit_id IS NULL AND account_type='staff' AND lower(email)=lower(?) AND active=1").bind(identifier).all();
-    candidates.push(...staffByUsername.results);
-  }
+  const candidates = (await c.db.prepare("SELECT * FROM users WHERE lower(username)=? AND active=1").bind(username).all()).results;
   let u = null;
   for (const candidate of candidates) {
     const candidateHash = await hashPassword(password, candidate.password_salt);
@@ -180,7 +163,7 @@ R('POST', '/api/initial-credentials', async c => {
   const username = typeof x.username === 'string' ? x.username.trim() : '';
   if (!/^[A-Za-z0-9._-]{3,40}$/.test(username)) throw err(400, 'INVALID_USERNAME', 'نام کاربری باید ۳ تا ۴۰ نویسه و شامل حروف انگلیسی، عدد، نقطه، خط تیره یا زیرخط باشد');
   if (typeof x.newPassword !== 'string' || x.newPassword.length > 128) throw err(400, 'INVALID_PASSWORD', 'رمز عبور نامعتبر است');
-  const duplicate = await c.db.prepare('SELECT id FROM users WHERE lower(email)=lower(?) AND id<>? AND active=1').bind(username, c.user.id).first();
+  const duplicate = await c.db.prepare('SELECT id FROM users WHERE lower(username)=lower(?) AND id<>?').bind(username, c.user.id).first();
   if (duplicate) throw err(409, 'USERNAME_EXISTS', 'این نام کاربری قبلاً استفاده شده است');
   const row = await c.db.prepare('SELECT password_salt FROM users WHERE id=?').bind(c.user.id).first();
   const problem = passwordProblem(x.newPassword, c.user.phone);
@@ -188,7 +171,7 @@ R('POST', '/api/initial-credentials', async c => {
   if (x.newPassword === 'admin' || x.newPassword === username) throw err(400, 'WEAK_PASSWORD', 'رمز عبور باید با نام کاربری و رمز اولیه متفاوت باشد');
   const salt = newSalt(), hash = await hashPassword(x.newPassword, salt);
   await c.db.batch([
-    c.db.prepare('UPDATE users SET email=?,password_hash=?,password_salt=?,must_change_password=0,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(username, hash, salt, c.user.id),
+    c.db.prepare('UPDATE users SET username=?,password_hash=?,password_salt=?,must_change_password=0,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(username, hash, salt, c.user.id),
     c.db.prepare('DELETE FROM sessions WHERE user_id=? AND id<>?').bind(c.user.id, c.user.sid)
   ]);
   await audit(c.db, c.user.id, 'initial_credentials.change', 'user', c.user.id, { usernameChanged: true, passwordChanged: true });
