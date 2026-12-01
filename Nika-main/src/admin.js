@@ -14,11 +14,17 @@ function validateExtras(actor, extras) {
   return set;
 }
 const extrasOnly = roles => roles.filter(r => EXTRA_ROLES.includes(r));
+const USERNAME_RE = /^[A-Za-z0-9._-]{3,40}$/;
+function usernameOrFail(value) {
+  const username = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (!USERNAME_RE.test(username)) throw err(400, 'INVALID_USERNAME', 'نام کاربری باید ۳ تا ۴۰ نویسه و شامل حروف انگلیسی، عدد، نقطه، خط تیره یا زیرخط باشد');
+  return username;
+}
 
 R('GET', '/api/admin/users', { perm: 'users.read' }, async c => {
   const q = (c.url.searchParams.get('q') || '').trim().slice(0, 50), like = `%${q}%`;
   const r = await c.db.prepare(
-    `SELECT u.id,u.name,u.phone,u.secondary_phone,u.gender,u.account_type,u.active,u.must_change_password,u.contract_start_date,u.contract_end_date,u.created_at,n.unit_number unit,
+    `SELECT u.id,u.name,u.username,u.phone,u.secondary_phone,u.gender,u.account_type,u.active,u.must_change_password,u.contract_start_date,u.contract_end_date,u.created_at,n.unit_number unit,
             (SELECT GROUP_CONCAT(role) FROM user_roles WHERE user_id=u.id) roles
      FROM users u LEFT JOIN units n ON n.id=u.unit_id
      WHERE (?='' OR u.name LIKE ? OR u.phone LIKE ? OR n.unit_number LIKE ?)
@@ -34,36 +40,41 @@ R('POST', '/api/admin/users', { perm: 'users.manage' }, async c => {
   const accountType = x.accountType;
   if (!['owner', 'resident', 'both', 'staff'].includes(accountType)) throw err(400, 'INVALID_INPUT', 'نوع حساب نامعتبر است');
   const name = str(x.name, { max: 100, field: 'نام' }), phone = phoneOrFail(x.phone), gender = x.gender || 'unspecified';
+  const username = usernameOrFail(x.username);
+  if (typeof x.password !== 'string' || x.password.length > 128) throw err(400, 'INVALID_PASSWORD', 'رمز عبور نامعتبر است');
+  const passwordIssue = passwordProblem(x.password, phone);
+  if (passwordIssue) throw err(400, 'WEAK_PASSWORD', passwordIssue);
+  if (x.password === username) throw err(400, 'WEAK_PASSWORD', 'رمز عبور نباید با نام کاربری یکسان باشد');
   if (!['female','male','unspecified'].includes(gender)) throw err(400, 'INVALID_GENDER', 'جنسیت نامعتبر است');
+  if (await c.db.prepare('SELECT id FROM users WHERE lower(username)=lower(?)').bind(username).first()) throw err(409, 'USERNAME_EXISTS', 'این نام کاربری قبلاً استفاده شده است');
   const secondaryPhone = x.secondaryPhone ? phoneOrFail(x.secondaryPhone) : null;
   const contractStartDate = x.contractStartDate ? jdate(x.contractStartDate, '-') : null;
   const contractEndDate = x.contractEndDate ? jdate(x.contractEndDate, '-') : null;
   if (contractStartDate && contractEndDate && contractEndDate < contractStartDate) throw err(400, 'INVALID_CONTRACT_DATES', 'تاریخ پایان قرارداد نمی‌تواند قبل از تاریخ شروع باشد');
   const extras = validateExtras(c.user, x.roles ?? []);
-  if (extras.includes('system_admin') && (accountType !== 'staff' || extras.length !== 1)) throw err(400, 'SYSTEM_ADMIN_MUST_BE_STANDALONE', 'مدیر سامانه باید یک حساب مستقل و بدون نقش مدیریتی دیگر باشد');
+  if (extras.includes('system_admin')) throw err(403, 'SYSTEM_ADMIN_RESERVED', 'حساب مدیر سامانه فقط در راه‌اندازی اولیه ایجاد می‌شود');
   if (accountType === 'staff' && !extras.length) throw err(400, 'ROLE_REQUIRED', 'برای حساب مدیر/کارکنان حداقل یک نقش انتخاب کنید');
   const storedType = accountType === 'both' ? 'owner' : accountType;
   const baseRoles = accountType === 'both' ? ['owner', 'resident'] : (accountType === 'staff' ? [] : [accountType]);
   const roles = [...baseRoles, ...extras];
   let unitId = null;
-  if (accountType === 'staff') throw err(403, 'STANDALONE_ACCOUNT_REQUIRED', 'حساب مستقل مدیر سامانه از مسیر جداگانه راه‌اندازی می‌شود و در مدیریت کاربران ساختمان ساخته نمی‌شود');
-  const unitNumber = unitOrFail(x.unit);
-  let unit = await c.db.prepare('SELECT id FROM units WHERE unit_number=?').bind(unitNumber).first();
-  if (!unit) { const q = await c.db.prepare('INSERT INTO units(unit_number) VALUES(?)').bind(unitNumber).run(); unit = { id: q.meta.last_row_id }; }
-  unitId = unit.id;
-  if (accountType === 'both') {
-    if (await c.db.prepare("SELECT id FROM users WHERE unit_id=? AND account_type IN ('owner','resident')").bind(unitId).first()) throw err(409, 'ACCOUNT_EXISTS', 'برای این واحد قبلاً حساب مالک یا ساکن ساخته شده است؛ برای یک شخص مشترک، نقش دوم را به همان حساب اضافه کنید');
-  } else if (await c.db.prepare('SELECT id FROM users WHERE unit_id=? AND account_type=?').bind(unitId, accountType).first()) throw err(409, 'ACCOUNT_EXISTS', 'برای این واحد، حسابی با همین نوع (مالک یا ساکن) از قبل ثبت شده است');
-  if (await c.db.prepare("SELECT id FROM users WHERE unit_id=? AND account_type IN ('owner','resident') AND phone=?").bind(unitId, phone).first()) throw err(409, 'SHARED_INITIAL_PASSWORD', 'شماره موبایل مالک و ساکن یک واحد باید متفاوت باشد');
-  const uid = crypto.randomUUID(), initialPassword = phone, salt = newSalt(), ph = await hashPassword(initialPassword, salt);
+  if (accountType !== 'staff') {
+    const unitNumber = unitOrFail(x.unit);
+    let unit = await c.db.prepare('SELECT id FROM units WHERE unit_number=?').bind(unitNumber).first();
+    if (!unit) { const q = await c.db.prepare('INSERT INTO units(unit_number) VALUES(?)').bind(unitNumber).run(); unit = { id: q.meta.last_row_id }; }
+    unitId = unit.id;
+    if (accountType === 'both') {
+      if (await c.db.prepare("SELECT id FROM users WHERE unit_id=? AND account_type IN ('owner','resident')").bind(unitId).first()) throw err(409, 'ACCOUNT_EXISTS', 'برای این واحد قبلاً حساب مالک یا ساکن ساخته شده است؛ برای یک شخص مشترک، نقش دوم را به همان حساب اضافه کنید');
+    } else if (await c.db.prepare('SELECT id FROM users WHERE unit_id=? AND account_type=?').bind(unitId, accountType).first()) throw err(409, 'ACCOUNT_EXISTS', 'برای این واحد، حسابی با همین نوع (مالک یا ساکن) از قبل ثبت شده است');
+  }
+  const uid = crypto.randomUUID(), salt = newSalt(), ph = await hashPassword(x.password, salt);
   await c.db.batch([
-    c.db.prepare('INSERT INTO users(id,unit_id,account_type,name,phone,secondary_phone,gender,password_hash,password_salt,must_change_password,contract_start_date,contract_end_date) VALUES(?,?,?,?,?,?,?,?,?,1,?,?)').bind(uid, unitId, storedType, name, phone, secondaryPhone, gender, ph, salt, contractStartDate, contractEndDate),
-    ...roles.map(r => c.db.prepare('INSERT INTO user_roles(user_id,role) VALUES(?,?)').bind(uid, r))
+    c.db.prepare('INSERT INTO users(id,unit_id,account_type,name,username,phone,secondary_phone,gender,password_hash,password_salt,must_change_password,contract_start_date,contract_end_date) VALUES(?,?,?,?,?,?,?,?,?,?,0,?,?)').bind(uid, unitId, storedType, name, username, phone, secondaryPhone, gender, ph, salt, contractStartDate, contractEndDate),
+    ...roles.map(role => c.db.prepare('INSERT INTO user_roles(user_id,role) VALUES(?,?)').bind(uid, role))
   ]);
-  await audit(c.db, c.user.id, 'user.create', 'user', uid, { accountType, unit: x.unit || null, roles }, { ...(c.user.activeRole ? { actorRole: c.user.activeRole } : {}) });
-  return reply({ ok: true, id: uid, initialPasswordIsPhone: true }, 201);
+  await audit(c.db, c.user.id, 'user.create', 'user', uid, { accountType, unit: x.unit || null, username, roles }, { ...(c.user.activeRole ? { actorRole: c.user.activeRole } : {}) });
+  return reply({ ok: true, id: uid }, 201);
 });
-
 async function targetOrFail(c) {
   const t = await c.db.prepare('SELECT id,account_type,active FROM users WHERE id=?').bind(c.params.id).first();
   if (!t) throw err(404, 'NOT_FOUND', 'کاربر پیدا نشد');
@@ -84,6 +95,12 @@ R('PATCH', '/api/admin/users/:id', { perm: 'users.manage' }, async c => {
     x.roles[0] === 'system_admin' && await otherActiveChairs(c.db, t.id) > 0;
   if (self && ('active' in x || ('roles' in x && !selfRoleHandoff))) throw err(400, 'SELF_CHANGE', 'تغییر نقش یا وضعیت حساب خودتان مجاز نیست؛ فقط تبدیل رئیس به مدیر سامانه با وجود رئیس جایگزین امکان‌پذیر است');
   if ('name' in x) { sets.push('name=?'); vals.push(str(x.name, { max: 100, field: 'نام' })); }
+  if ('username' in x) {
+    const username = usernameOrFail(x.username);
+    const duplicate = await c.db.prepare('SELECT id FROM users WHERE lower(username)=lower(?) AND id<>?').bind(username, t.id).first();
+    if (duplicate) throw err(409, 'USERNAME_EXISTS', 'این نام کاربری قبلاً استفاده شده است');
+    sets.push('username=?'); vals.push(username);
+  }
   if ('contractStartDate' in x || 'contractEndDate' in x) {
     const current = await c.db.prepare('SELECT contract_start_date,contract_end_date FROM users WHERE id=?').bind(t.id).first();
     const start = 'contractStartDate' in x ? (x.contractStartDate ? jdate(x.contractStartDate, '-') : null) : current.contract_start_date;
@@ -145,7 +162,7 @@ R('POST', '/api/admin/users/:id/reset-password', { perm: 'users.manage' }, async
   }
   const salt = newSalt(), ph = await hashPassword(x.newPassword, salt);
   await c.db.batch([
-    c.db.prepare('UPDATE users SET password_hash=?,password_salt=?,must_change_password=1,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(ph, salt, t.id),
+    c.db.prepare('UPDATE users SET password_hash=?,password_salt=?,must_change_password=0,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(ph, salt, t.id),
     c.db.prepare('DELETE FROM sessions WHERE user_id=?').bind(t.id)
   ]);
   await audit(c.db, c.user.id, 'user.reset_password', 'user', t.id, {}, { ...(c.user.activeRole ? { actorRole: c.user.activeRole } : {}) });
