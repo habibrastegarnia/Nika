@@ -106,7 +106,7 @@ const reload = () => { closeModal(); return loadTab(); };
 const act = (box, sel, fn) => $$(sel, box).forEach(b => b.onclick = () => fn(b).catch(e => toast(e.message)));
 
 // ====================== کاربران ======================
-const EXTRA_OPTS = ['chair', 'finance', 'board', 'executive', 'system_admin', 'caretaker'].map(r => [r, ROLE_FA[r]]);
+const EXTRA_OPTS = ['chair', 'finance', 'board', 'executive', 'caretaker'].map(r => [r, ROLE_FA[r]]);
 const UNIT_OPTIONS = Array.from({ length: 8 }, (_, floor) => Array.from({ length: 4 }, (_, n) => { const unit = `${floor + 1}0${n + 1}`; return [unit, unit]; })).flat();
 async function usersTab() {
   const { users, assignable } = await api('/admin/users'), opts = EXTRA_OPTS.filter(([r]) => assignable.includes(r));
