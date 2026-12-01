@@ -165,7 +165,7 @@ function showUserDetails(u, opts) {
   if (!u) return;
   const privileged = u.roles.some(r => ['chair','finance','board','executive','system_admin'].includes(r));
   const canManageTarget = can('users.manage') && (can('roles.assign') || !privileged);
-  const canReset = canManageTarget && u.id !== S.user.id && u.account_type !== 'staff' && !u.roles.includes('system_admin');
+  const canReset = canManageTarget && u.id !== S.user.id && !u.roles.includes('system_admin');
   const canDelete = can('users.delete') && can('roles.assign') && u.id !== S.user.id && !u.roles.includes('system_admin');
   const modal = openModal('اطلاعات کاربر', html`<div class="profile-panel">
     <div class="profile-cover"><div><strong>${u.name}</strong><small>${userRoleLabels(u).join('، ') || (u.account_type === 'staff' ? ACCOUNT_FA.staff : 'کاربر ساختمان')}</small></div></div>
