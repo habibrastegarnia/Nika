@@ -157,8 +157,8 @@ test('فعال‌سازی بقیه‌ی حساب‌ها', async () => {
 test('عنوان مالک/ساکن از تیک‌های نقش پایه و نقش فعال مدیریتی یکپارچه می‌آید', async () => {
   const created = await chair.post('/api/admin/users', { name: 'مالک و ساکن آزمایشی', accountType: 'both', unit: '14', phone: '09124444444', roles: ['chair'], reason: 'آزمون نقش پایه و مدیریتی' });
   assert.equal(created.status, 201, JSON.stringify(created.data));
-  assert.equal((await bothUser.login('resident', '09124444444', '09124444444', '14')).status, 200);
-  assert.equal((await bothUser.post('/api/password', { newPassword: 'Both-Long-Pass-44' })).status, 200);
+  assert.equal((await bothUser.login('resident', '09124444444', created.testCredentials.password, '14')).status, 200);
+  assert.equal((await bothUser.post('/api/password', { currentPassword: created.testCredentials.password, newPassword: 'Both-Long-Pass-44' })).status, 200);
   const residentPost = await bothUser.post('/api/public-messages', { title: 'پیام با نقش پایه', body: 'آزمایش مالک و ساکن' });
   assert.equal(residentPost.status, 201);
   let discussion = await bothUser.get(`/api/public-messages/${residentPost.data.id}/discussion`);
@@ -170,17 +170,19 @@ test('عنوان مالک/ساکن از تیک‌های نقش پایه و نق�
 
   // گیرنده‌های پیام خصوصی و پاسخ در همان گفت‌وگو
   const privateSender = new Client('privateSender'), privateExec = new Client('privateExec'), privateFinance = new Client('privateFinance'), privateBoard = new Client('privateBoard');
+  const privateCredentials = {};
   const createPrivate = async (unit, phone, roles) => {
     const result = await chair.post('/api/admin/users', { name: 'کاربر خصوصی ' + unit, accountType: 'both', unit, phone, roles, reason: 'آزمون پیام خصوصی' });
-    assert.equal(result.status, 201, JSON.stringify(result.data));
+    assert.equal(result.status, 201, JSON.stringify(result.data)); privateCredentials[unit] = result.testCredentials;
   };
   await createPrivate('16', '09124444446', []);
   await createPrivate('17', '09124444447', ['executive']);
   await createPrivate('18', '09124444448', ['finance']);
   await createPrivate('19', '09124444449', ['board']);
   const activatePrivate = async (client, unit, phone, password) => {
-    assert.equal((await client.login('resident', phone, phone, unit)).status, 200);
-    assert.equal((await client.post('/api/password', { newPassword: password })).status, 200);
+    const initial = privateCredentials[unit].password;
+    assert.equal((await client.login('resident', phone, initial, unit)).status, 200);
+    assert.equal((await client.post('/api/password', { currentPassword: initial, newPassword: password })).status, 200);
   };
   await activatePrivate(privateSender, '16', '09124444446', 'Private-Sender-Pass-16');
   await activatePrivate(privateExec, '17', '09124444447', 'Private-Exec-Pass-17');
@@ -371,7 +373,7 @@ test('درخواست پرداخت: ثبت، تأیید دومرحله‌ای، �
   const selfReview = await fin.post(`/api/expense-requests/${first}/finance-decision`, { status: 'approved' });
   assert.equal(selfReview.status, 403); assert.equal(selfReview.data.error, 'SELF_APPROVAL');
   const mk2 = await chair.post('/api/admin/users', { name: 'مدیر مالی دوم', accountType: 'staff', phone: '09120000099', roles: ['finance'], reason: 'آزمون جداسازی وظایف' });
-  const fin2 = new Client('fin2'); await activate(fin2, 'staff', '09120000099', mk2.data.tempPassword, 'Finance2-Pass-555');
+  const fin2 = new Client('fin2'); await activate(fin2, 'staff', '09120000099', mk2.testCredentials.password, 'Finance2-Pass-555');
   assert.equal((await fin2.post(`/api/expense-requests/${first}/finance-decision`, { status: 'approved' })).data.status, 'pending_chair');
   assert.equal((await chair.post(`/api/expense-requests/${first}/chair-decision`, { status: 'approved' })).status, 200);
   assert.equal((await exec.get(`/api/expense-requests/${first}`)).data.request.status, 'finalized');
@@ -554,10 +556,13 @@ test('واحدها و بازنشانی رمز و غیرفعال‌سازی', asy
   assert.equal((await res1.get('/api/me')).data.user.unit.block, null);
   const list = (await admin.get('/api/admin/users?q=13')).data.users; assert.equal(list.length, 1);
   const id13 = list[0].id;
-  let r = await admin.post(`/api/admin/users/${id13}/reset-password`); assert.equal(r.status, 200);
+  const resetPassword = 'Resident13-Reset-Pass';
+  let r = await admin.post(`/api/admin/users/${id13}/reset-password`, { newPassword: resetPassword, confirmPassword: resetPassword }); assert.equal(r.status, 200);
+  assert.equal('tempPassword' in r.data, false, 'سرور نباید رمز تولیدشده برگرداند');
   assert.equal((await res2.get('/api/me')).status, 401, 'نشست‌ها پس از بازنشانی باطل می‌شوند');
-  assert.equal((await res2.login('resident', '', ids['13-resident'], '13')).status, 200);
-  assert.equal((await res2.get('/api/notices')).data.error, 'PASSWORD_CHANGE_REQUIRED');
+  assert.equal((await res2.login('resident', '', ids['13-resident'], '13')).status, 401, 'رمز قبلی باید باطل شود');
+  assert.equal((await res2.login('resident', '', resetPassword, '13')).status, 200);
+  assert.equal((await res2.get('/api/notices')).status, 200);
   assert.equal((await admin.patch(`/api/admin/users/${id13}`, { active: false })).status, 200);
   assert.equal((await res2.get('/api/me')).status, 401);
   assert.equal((await res2.login('resident', '', ids['13-resident'], '13')).status, 401);
