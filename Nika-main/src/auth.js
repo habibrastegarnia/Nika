@@ -1,6 +1,6 @@
 // احراز هویت، نشست، پروفایل، رمز عبور، آواتار و خلاصه‌ی نشان‌ها
 import { R } from './router.js';
-import { err, reply, readJson, str, optStr, phoneOrFail, normPhone, unitOrNull, passwordProblem, hashPassword, newSalt, safeEqual, signToken, verifyToken, audit, tempPassword } from './lib.js';
+import { err, reply, readJson, str, optStr, phoneOrFail, normPhone, unitOrNull, passwordProblem, hashPassword, newSalt, safeEqual, signToken, verifyToken, audit } from './lib.js';
 import { userPerms, delegatedPerms, can } from './perms.js';
 
 const SESSION_TTL = 60 * 60 * 24 * 7;
@@ -81,16 +81,15 @@ async function issueSession(c, userRow) {
 R('POST', '/api/setup', { public: true }, async c => {
   const key = c.request.headers.get('X-Setup-Key') || '';
   if (!c.env.BOOTSTRAP_KEY || !safeEqual(key, c.env.BOOTSTRAP_KEY)) throw err(403, 'FORBIDDEN', 'کلید فعال‌سازی نادرست است');
-  // رمز موقت تصادفی است و فقط همین یک‌بار نمایش داده می‌شود؛ رمز ثابت «admin» حذف شد
-  // (هر کسی که آدرس سایت را می‌دانست می‌توانست پیش از مالک با Admin/admin وارد شود).
-  const uid = crypto.randomUUID(), salt = newSalt(), temp = tempPassword(), ph = await hashPassword(temp, salt);
+  // اعتبارنامه اولیه طبق سیاست محصول ثابت است؛ دسترسی عادی تا تعیین اعتبارنامه شخصی مسدود می‌ماند.
+  const uid = crypto.randomUUID(), salt = newSalt(), initialPassword = 'admin', ph = await hashPassword(initialPassword, salt);
   const created = await c.db.prepare(
     "INSERT INTO users(id,unit_id,account_type,name,phone,email,password_hash,password_salt,must_change_password) SELECT ?,NULL,'staff','مدیر اصلی','00000000000','admin',?,?,1 WHERE NOT EXISTS (SELECT 1 FROM users)"
   ).bind(uid, ph, salt).run();
   if (!created.meta.changes) throw err(409, 'ALREADY_INITIALIZED', 'سامانه قبلاً راه‌اندازی شده است');
   await c.db.prepare('INSERT INTO user_roles(user_id,role) VALUES(?,?)').bind(uid, 'chair').run();
-  await audit(c.db, uid, 'bootstrap', 'user', uid, { username: 'Admin', forcedPasswordChange: true });
-  return reply({ ok: true, username: 'Admin', tempPassword: temp, message: 'حساب مدیر اصلی ساخته شد. رمز موقت را همین حالا یادداشت کنید (دوباره نمایش داده نمی‌شود)، با نام کاربری Admin وارد شوید و رمز را تغییر دهید.' }, 201);
+  await audit(c.db, uid, 'bootstrap', 'user', uid, { username: 'admin', initialCredential: true, forcedCredentialChange: true });
+  return reply({ ok: true, username: 'admin', message: 'حساب مدیر اصلی با اعتبارنامه اولیه admin ساخته شد. در اولین ورود، نام کاربری و رمز عبور جدید تعیین کنید.' }, 201);
 });
 
 R('POST', '/api/login', { public: true }, async c => {
@@ -174,6 +173,27 @@ async function updateProfile(c) {
   await audit(c.db, c.user.id, 'profile.update', 'user', c.user.id, { fields: Object.keys(x).filter(k => k !== 'currentPassword') }, { ...(c.user.activeRole ? { actorRole: c.user.activeRole } : {}) });
   return reply({ ok: true, user: await loadUser(c.db, c.user.id) });
 }
+
+R('POST', '/api/initial-credentials', async c => {
+  if (!c.user.must_change_password || c.user.unit_id || !c.user.roles.includes('chair')) throw err(403, 'FORBIDDEN', 'این عملیات فقط برای تکمیل راه‌اندازی حساب مدیر اولیه مجاز است');
+  const x = await readJson(c.request);
+  const username = typeof x.username === 'string' ? x.username.trim() : '';
+  if (!/^[A-Za-z0-9._-]{3,40}$/.test(username)) throw err(400, 'INVALID_USERNAME', 'نام کاربری باید ۳ تا ۴۰ نویسه و شامل حروف انگلیسی، عدد، نقطه، خط تیره یا زیرخط باشد');
+  if (typeof x.newPassword !== 'string' || x.newPassword.length > 128) throw err(400, 'INVALID_PASSWORD', 'رمز عبور نامعتبر است');
+  const duplicate = await c.db.prepare('SELECT id FROM users WHERE lower(email)=lower(?) AND id<>? AND active=1').bind(username, c.user.id).first();
+  if (duplicate) throw err(409, 'USERNAME_EXISTS', 'این نام کاربری قبلاً استفاده شده است');
+  const row = await c.db.prepare('SELECT password_salt FROM users WHERE id=?').bind(c.user.id).first();
+  const problem = passwordProblem(x.newPassword, c.user.phone);
+  if (problem) throw err(400, 'WEAK_PASSWORD', problem);
+  if (x.newPassword === 'admin' || x.newPassword === username) throw err(400, 'WEAK_PASSWORD', 'رمز عبور باید با نام کاربری و رمز اولیه متفاوت باشد');
+  const salt = newSalt(), hash = await hashPassword(x.newPassword, salt);
+  await c.db.batch([
+    c.db.prepare('UPDATE users SET email=?,password_hash=?,password_salt=?,must_change_password=0,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(username, hash, salt, c.user.id),
+    c.db.prepare('DELETE FROM sessions WHERE user_id=? AND id<>?').bind(c.user.id, c.user.sid)
+  ]);
+  await audit(c.db, c.user.id, 'initial_credentials.change', 'user', c.user.id, { usernameChanged: true, passwordChanged: true });
+  return reply({ ok: true, user: await loadUser(c.db, c.user.id) });
+});
 
 R('POST', '/api/password', async c => {
   const x = await readJson(c.request);
