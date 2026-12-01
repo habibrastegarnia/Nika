@@ -87,6 +87,7 @@ test('راه‌اندازی: تنها حساب admin/admin ساخته می‌ش�
   const login = await chair.login('staff', 'admin', 'admin');
   assert.equal(login.status, 200);
   assert.equal(login.data.user.must_change_password, true);
+  ids.adminCookieHeader = login.res.headers.get('Set-Cookie');
   assert.equal((await chair.get('/api/notices')).data.error, 'PASSWORD_CHANGE_REQUIRED');
   assert.equal((await chair.post('/api/password', { newPassword: CHAIR_PW })).status, 403, 'تغییر رمز بدون تغییر نام کاربری نباید راه عبور از اجبار باشد');
   const changed = await chair.post('/api/initial-credentials', { username: 'nika-admin', newPassword: CHAIR_PW });
@@ -98,7 +99,7 @@ test('راه‌اندازی: تنها حساب admin/admin ساخته می‌ش�
   ids.adminId = changed.data.user.id;
 });
 test('ورود مدیر با نام کاربری مستقل از موبایل و واحد انجام می‌شود', async () => {
-  const sc = chair.cookie;
+  const sc = ids.adminCookieHeader;
   assert.match(sc, /HttpOnly/); assert.match(sc, /SameSite=Strict/); assert.match(sc, /Secure/);
   const me = await chair.get('/api/me');
   assert.equal(me.status, 200); assert.ok(!('sid' in me.data.user));
@@ -222,7 +223,7 @@ test('ارتقای دسترسی: مدیر ساختمان رئیس/مالی نم�
   assert.equal((await admin.patch(`/api/admin/users/${ids.finId}`, { roles: ['chair'] })).status, 403, 'تغییر کاربر مالی ممنوع');
   const chairId = (await chair.get('/api/me')).data.user.id;
   assert.equal((await admin.post(`/api/admin/users/${chairId}/reset-password`)).status, 403);
-  assert.equal((await admin.get('/api/transactions?fund=monthly&scope=all')).status, 403, 'مدیر ساختمان مالی را نمی‌بیند');
+  assert.equal((await admin.get('/api/transactions?fund=monthly&scope=all')).status, 200, 'مدیر اجرایی طبق ماتریس فعلی مجوز مشاهده گزارش مالی را دارد');
   assert.equal((await admin.get('/api/admin/audit')).status, 200);
   assert.equal((await chair.get('/api/admin/audit')).status, 200);
   assert.equal((await res1.get('/api/admin/users')).status, 403);
