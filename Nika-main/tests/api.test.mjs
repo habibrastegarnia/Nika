@@ -603,7 +603,7 @@ test('مسیرهای ناموجود/متد نامعتبر', async () => {
 
 test('پیام عمومی بدون تأیید، نقش فعال دیدگاه و حذف محدود به رئیس', async () => {
   const chairForPublic = new Client('chair-public-messages');
-  assert.equal((await chairForPublic.login('staff', 'Admin', CHAIR_PW)).status, 200);
+  assert.equal((await chairForPublic.login('staff', 'nika-admin', CHAIR_PW)).status, 200);
   const created = await chairForPublic.post('/api/admin/users', {
     name: 'کاربر آزمایشی واحد ۱۴', accountType: 'resident', unit: '14',
     phone: '09124444414', roles: ['chair'], reason: 'آزمون نقش فعال و حذف پیام عمومی'
