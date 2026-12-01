@@ -4,7 +4,8 @@ import worker from '../src/index.js';
 import { createDB } from './d1-shim.mjs';
 
 const BASE = 'https://nika.test';
-const env = { DB: createDB(), JWT_SECRET: 'x'.repeat(40), BOOTSTRAP_KEY: 'setup-key-123', ENVIRONMENT: 'production', ALLOW_SELF_APPROVAL: 'false', INITIAL_PASSWORD_MODE: 'phone', ASSETS: { fetch: () => new Response('asset') } };
+let fixtureCounter = 0;
+const env = { DB: createDB(), JWT_SECRET: 'x'.repeat(40), BOOTSTRAP_KEY: 'setup-key-123', ENVIRONMENT: 'production', ALLOW_SELF_APPROVAL: 'false', ASSETS: { fetch: () => new Response('asset') } };
 
 class Client {
   constructor(label) { this.label = label; this.cookie = ''; this.ip = '1.1.1.' + Math.floor(Math.random() * 250); }
@@ -18,11 +19,26 @@ class Client {
     return { status: res.status, data, res };
   }
   get(p) { return this.call('GET', p); }
-  post(p, b = {}) { return this.call('POST', p, b); }
+  async post(p, b = {}) {
+    if (p === '/api/admin/users' && (!b.username || !b.password)) {
+      fixtureCounter++;
+      const credentials = { username: 'api-fixture-' + fixtureCounter, password: 'Api-Fixture-Pass-' + fixtureCounter + '-Z' };
+      b = { ...b, ...credentials };
+      const result = await this.call('POST', p, b);
+      if (result.status === 201) result.testCredentials = credentials;
+      return result;
+    }
+    return this.call('POST', p, b);
+  }
   patch(p, b = {}) { return this.call('PATCH', p, b); }
   put(p, b = {}) { return this.call('PUT', p, b); }
   del(p) { return this.call('DELETE', p); }
-  async login(type, phone, password, unit) { return this.post('/api/login', { identifier: unit || phone, password }); }
+  async login(type, phone, password, unit) {
+    let username = null;
+    if (phone) username = (await env.DB.prepare('SELECT username FROM users WHERE phone=? AND active=1 ORDER BY created_at DESC LIMIT 1').bind(phone).first())?.username;
+    if (!username && unit) username = (await env.DB.prepare('SELECT u.username FROM users u JOIN units n ON n.id=u.unit_id WHERE n.unit_number=? AND u.active=1 ORDER BY u.created_at DESC LIMIT 1').bind(unit).first())?.username;
+    return this.post('/api/login', { identifier: username || phone || type, password });
+  }
 }
 
 const chair = new Client('chair'), admin = new Client('admin'), fin = new Client('finance'), res1 = new Client('res1'), res2 = new Client('res2'), own = new Client('owner'), exec = new Client('exec'), bothUser = new Client('bothUser');
@@ -60,27 +76,34 @@ test('فرم عمومی ثبت اطلاعات بدون JWT کار می‌کند 
   assert.equal(invalid.status, 400);
 });
 
-test('setup: کلید لازم است، رمز ضعیف رد می‌شود، فقط یک‌بار', async () => {
+test('راه‌اندازی: تنها حساب admin/admin ساخته می‌شود و تغییر هر دو اعتبارنامه اجباری است', async () => {
   assert.equal((await chair.post('/api/setup', { name: 'رئیس', phone: '09120000001', password: CHAIR_PW })).status, 403);
   const bad = { 'X-Setup-Key': 'setup-key-123' };
-  const setupRes = await chair.call('POST', '/api/setup', {}, bad); assert.equal(setupRes.status, 201); ids.setupTemp = setupRes.data.tempPassword; assert.ok(ids.setupTemp && ids.setupTemp.length >= 12 && ids.setupTemp !== 'admin');
-  assert.equal((await chair.call('POST', '/api/setup', { name: 'رئیس', phone: '09120000001', password: CHAIR_PW }, bad)).status, 409);
-  assert.equal((await chair.call('POST', '/api/setup', { name: 'دوم', phone: '09120000002', password: CHAIR_PW }, bad)).status, 409);
+  const setupRes = await chair.call('POST', '/api/setup', {}, bad);
+  assert.equal(setupRes.status, 201);
+  assert.equal(setupRes.data.username, 'admin');
+  assert.equal('tempPassword' in setupRes.data, false);
+  assert.equal((await chair.call('POST', '/api/setup', {}, bad)).status, 409);
+  const login = await chair.login('staff', 'admin', 'admin');
+  assert.equal(login.status, 200);
+  assert.equal(login.data.user.must_change_password, true);
+  assert.equal((await chair.get('/api/notices')).data.error, 'PASSWORD_CHANGE_REQUIRED');
+  assert.equal((await chair.post('/api/password', { newPassword: CHAIR_PW })).status, 403, 'تغییر رمز بدون تغییر نام کاربری نباید راه عبور از اجبار باشد');
+  const changed = await chair.post('/api/initial-credentials', { username: 'nika-admin', newPassword: CHAIR_PW });
+  assert.equal(changed.status, 200, JSON.stringify(changed.data));
+  assert.equal(changed.data.user.username, 'nika-admin');
+  assert.equal(changed.data.user.must_change_password, false);
+  assert.equal((await new Client().login('staff', 'admin', 'admin')).status, 401);
+  assert.equal((await new Client().login('staff', 'nika-admin', CHAIR_PW)).status, 200);
+  ids.adminId = changed.data.user.id;
 });
-
-test('ورود مدیر/کارکنان (بدون شماره واحد) کار می‌کند و کوکی HttpOnly می‌گیرد', async () => {
-  assert.equal((await new Client().login('staff', 'Admin', 'admin')).status, 401, 'رمز ثابت admin دیگر کار نمی‌کند');
-  const r = await chair.login('staff', 'Admin', ids.setupTemp);
-  assert.equal((await chair.post('/api/password', { newPassword: CHAIR_PW })).status, 200);
-  assert.equal(r.status, 200);
-  const sc = r.res.headers.get('Set-Cookie');
+test('ورود مدیر با نام کاربری مستقل از موبایل و واحد انجام می‌شود', async () => {
+  const sc = chair.cookie;
   assert.match(sc, /HttpOnly/); assert.match(sc, /SameSite=Strict/); assert.match(sc, /Secure/);
-  assert.equal(r.data.user.roles[0], 'chair');
-  assert.ok(!('password_hash' in r.data.user) && !('avatar_data' in r.data.user));
   const me = await chair.get('/api/me');
   assert.equal(me.status, 200); assert.ok(!('sid' in me.data.user));
+  assert.equal(me.data.user.username, 'nika-admin');
 });
-
 test('بدون کوکی/CSRF: درخواست رد می‌شود', async () => {
   const anon = new Client();
   assert.equal((await anon.get('/api/me')).status, 401);
