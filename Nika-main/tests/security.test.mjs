@@ -189,8 +189,8 @@ test('پشتیبان‌گیری: رمز هش‌شده و تصویر پروفای
 
 test('مدیر سامانه باید یک حساب مستقل باشد', async () => {
   const attempted = await chair.post('/api/admin/users', {
-    name: 'حساب مدیر سامانه اضافی', accountType: 'staff', phone: '09125551111',
-    roles: ['system_admin'], reason: 'آزمون محدودیت حساب مدیریتی'
+    name: 'حساب مدیر سامانه اضافی', accountType: 'staff', phone: '09125551111', username: 'second-system-admin',
+    password: 'Second-System-Admin-Pass-1', roles: ['system_admin'], reason: 'آزمون محدودیت حساب مدیریتی'
   });
   assert.equal(attempted.status, 400);
   assert.equal(attempted.data.error, 'INVALID_ROLE', 'نقش مدیریتی سامانه نباید برای حساب عادی قابل ساخت باشد');
