@@ -13,7 +13,7 @@ import './registration.js';
 import { runReminders } from './reminders.js';
 import { syncOfficialCalendar } from './calendar.js';
 
-const ALLOWED_WHILE_FORCED = ['/api/me', '/api/password', '/api/logout'];
+const ALLOWED_WHILE_FORCED = ['/api/me', '/api/initial-credentials', '/api/password', '/api/logout'];
 
 async function handle(request, env, url) {
   if (url.pathname === '/api/health') return reply({ ok: true, app: 'nika' });
