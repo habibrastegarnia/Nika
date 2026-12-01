@@ -27,8 +27,8 @@ R('GET', '/api/admin/users', { perm: 'users.read' }, async c => {
     `SELECT u.id,u.name,u.username,u.phone,u.secondary_phone,u.gender,u.account_type,u.active,u.must_change_password,u.contract_start_date,u.contract_end_date,u.created_at,n.unit_number unit,
             (SELECT GROUP_CONCAT(role) FROM user_roles WHERE user_id=u.id) roles
      FROM users u LEFT JOIN units n ON n.id=u.unit_id
-     WHERE (?='' OR u.name LIKE ? OR u.phone LIKE ? OR n.unit_number LIKE ?)
-     ORDER BY u.created_at DESC LIMIT 500`).bind(q, like, like, like).all();
+     WHERE (?='' OR u.name LIKE ? OR u.username LIKE ? OR u.phone LIKE ? OR n.unit_number LIKE ?)
+     ORDER BY u.created_at DESC LIMIT 500`).bind(q, like, like, like, like).all();
   return reply({
     users: r.results.map(u => ({ ...u, active: !!u.active, must_change_password: !!u.must_change_password, roles: (u.roles || '').split(',').filter(Boolean) })),
     assignable: assignableExtraRoles(c.user)
