@@ -148,7 +148,7 @@ R('PATCH', '/api/admin/users/:id', { perm: 'users.manage' }, async c => {
 R('POST', '/api/admin/users/:id/reset-password', { perm: 'users.manage' }, async c => {
   const t = await targetOrFail(c);
   if (t.id === c.user.id) throw err(400, 'SELF_CHANGE', 'رمز خودتان را از بخش تنظیمات تغییر دهید');
-  if (t.account_type === 'staff' || t.roles.includes('system_admin')) throw err(403, 'PROTECTED_ACCOUNT', 'حساب مستقل مدیر سامانه از بازنشانی رمز کاربران ساختمان مستثنا است');
+  if (t.roles.includes('system_admin')) throw err(403, 'PROTECTED_ACCOUNT', 'حساب مستقل مدیر سامانه از بازنشانی رمز کاربران ساختمان مستثنا است');
   const x = await readJson(c.request);
   if (typeof x.newPassword !== 'string' || typeof x.confirmPassword !== 'string' || x.newPassword !== x.confirmPassword) {
     throw err(400, 'PASSWORD_CONFIRMATION', 'رمز جدید و تکرار آن یکسان نیستند');
