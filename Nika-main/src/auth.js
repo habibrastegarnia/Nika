@@ -162,6 +162,7 @@ R('POST', '/api/initial-credentials', async c => {
   const x = await readJson(c.request);
   const username = typeof x.username === 'string' ? x.username.trim() : '';
   if (!/^[A-Za-z0-9._-]{3,40}$/.test(username)) throw err(400, 'INVALID_USERNAME', 'نام کاربری باید ۳ تا ۴۰ نویسه و شامل حروف انگلیسی، عدد، نقطه، خط تیره یا زیرخط باشد');
+  if (username.toLowerCase() === 'admin') throw err(400, 'INVALID_USERNAME', 'نام کاربری جدید باید با شناسه‌ی اولیه admin متفاوت باشد');
   if (typeof x.newPassword !== 'string' || x.newPassword.length > 128) throw err(400, 'INVALID_PASSWORD', 'رمز عبور نامعتبر است');
   const duplicate = await c.db.prepare('SELECT id FROM users WHERE lower(username)=lower(?) AND id<>?').bind(username, c.user.id).first();
   if (duplicate) throw err(409, 'USERNAME_EXISTS', 'این نام کاربری قبلاً استفاده شده است');
