@@ -135,21 +135,34 @@ async function updateProfile(c) {
   if ('gender' in x) { if (!['female','male','unspecified'].includes(x.gender)) throw err(400, 'INVALID_GENDER', 'جنسیت نامعتبر است'); sets.push('gender=?'); vals.push(x.gender); }
   if ('email' in x) {
     const e = optStr(x.email, { max: 120, field: 'ایمیل' });
-    if (e && !/^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(e)) throw err(400, 'INVALID_EMAIL', 'ایمیل نامعتبر است');
+    if (e && !/^[^\\s@<>"']+@[^\\s@<>"']+\\.[^\\s@<>"']+$/.test(e)) throw err(400, 'INVALID_EMAIL', 'ایمیل نامعتبر است');
     sets.push('email=?'); vals.push(e);
   }
+  let needsCurrentPassword = false;
+  let phone = null;
+  if ('username' in x) {
+    username = typeof x.username === 'string' ? x.username.trim().toLowerCase() : '';
+    if (!/^[A-Za-z0-9._-]{3,40}$/.test(username) || username === 'admin') throw err(400, 'INVALID_USERNAME', 'نام کاربری باید ۳ تا ۴۰ نویسه باشد و با admin یکسان نباشد');
+    if (username !== c.user.username) {
+      const duplicate = await c.db.prepare('SELECT id FROM users WHERE lower(username)=lower(?) AND id<>?').bind(username, c.user.id).first();
+      if (duplicate) throw err(409, 'USERNAME_EXISTS', 'این نام کاربری قبلاً استفاده شده است');
+      sets.push('username=?'); vals.push(username); needsCurrentPassword = true;
+    }
+  }
   if ('phone' in x) {
-    const phone = phoneOrFail(x.phone);
+    phone = phoneOrFail(x.phone);
     if (phone !== c.user.phone) {
-      const row = await c.db.prepare('SELECT password_hash,password_salt FROM users WHERE id=?').bind(c.user.id).first();
-      const ok = typeof x.currentPassword === 'string' && safeEqual(await hashPassword(x.currentPassword, row.password_salt), row.password_hash);
-      if (!ok) throw err(403, 'PASSWORD_REQUIRED', 'برای تغییر شماره موبایل رمز عبور فعلی را درست وارد کنید');
       const dup = c.user.unit_id
         ? await c.db.prepare("SELECT id FROM users WHERE unit_id=? AND account_type IN ('owner','resident') AND phone=? AND id!=?").bind(c.user.unit_id, phone, c.user.id).first()
         : await c.db.prepare("SELECT id FROM users WHERE unit_id IS NULL AND account_type='staff' AND phone=? AND id!=?").bind(phone, c.user.id).first();
       if (dup) throw err(409, 'PHONE_EXISTS', 'این شماره قبلاً برای حساب دیگری ثبت شده است');
-      sets.push('phone=?'); vals.push(phone);
+      sets.push('phone=?'); vals.push(phone); needsCurrentPassword = true;
     }
+  }
+  if (needsCurrentPassword) {
+    const row = await c.db.prepare('SELECT password_hash,password_salt FROM users WHERE id=?').bind(c.user.id).first();
+    const ok = typeof x.currentPassword === 'string' && safeEqual(await hashPassword(x.currentPassword, row.password_salt), row.password_hash);
+    if (!ok) throw err(403, 'PASSWORD_REQUIRED', 'برای تغییر نام کاربری یا شماره موبایل، رمز عبور فعلی را درست وارد کنید');
   }
   if (!sets.length) return reply({ ok: true });
   await c.db.prepare(`UPDATE users SET ${sets.join(',')},updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(...vals, c.user.id).run();
