@@ -20,27 +20,57 @@ export class Client {
   patch(p, b = {}) { return this.call('PATCH', p, b); }
   put(p, b = {}) { return this.call('PUT', p, b); }
   del(p) { return this.call('DELETE', p); }
-  login(identifier, password) { return this.post('/api/login', { identifier, password }); }
+  async login(identifier, password) {
+    const username = await resolveTestUsername(this.env, identifier);
+    return this.post('/api/login', { identifier: username || identifier, password });
+  }
 }
 
-// ساخت سامانه‌ی تازه با رئیس فعال‌شده
+// داده‌های آزمایشی همیشه با اعتبارنامه‌ای صریح ساخته می‌شوند؛ برنامه هیچ مقداری تولید نمی‌کند.
+let fixtureCounter = 0;
+async function resolveTestUsername(env, identifier) {
+  const exact = await env.DB.prepare('SELECT username FROM users WHERE lower(username)=lower(?) AND active=1').bind(String(identifier)).first();
+  if (exact?.username) return exact.username;
+  const byPhone = await env.DB.prepare('SELECT username FROM users WHERE phone=? AND active=1 ORDER BY created_at DESC LIMIT 1').bind(String(identifier)).first();
+  if (byPhone?.username) return byPhone.username;
+  const alias = env.__testLoginAliases?.[String(identifier)];
+  if (alias) return alias;
+  const byUnit = await env.DB.prepare('SELECT u.username FROM users u JOIN units n ON n.id=u.unit_id WHERE n.unit_number=? AND u.active=1 ORDER BY u.created_at DESC LIMIT 1').bind(String(identifier)).first();
+  return byUnit?.username || null;
+}
+
+// ساخت حساب اولیه‌ی ثابت و تکمیل اجباری نام کاربری/رمز در اولین ورود.
 export async function bootstrap(env) {
   const chair = new Client(env);
   const s = await chair.call('POST', '/api/setup', {}, { 'X-Setup-Key': env.BOOTSTRAP_KEY });
-  await chair.login('Admin', s.data.tempPassword);
-  await chair.post('/api/password', { newPassword: 'Chair-Strong-Pass-1' });
+  if (s.status !== 201 || s.data.username !== 'admin' || 'tempPassword' in s.data) throw new Error('bootstrap policy mismatch ' + JSON.stringify(s.data));
+  const login = await chair.login('admin', 'admin');
+  if (login.status !== 200 || !login.data.user.must_change_password) throw new Error('bootstrap login failed ' + JSON.stringify(login.data));
+  const completed = await chair.post('/api/initial-credentials', { username: 'chair-admin', newPassword: 'Chair-Strong-Pass-1' });
+  if (completed.status !== 200) throw new Error('bootstrap credentials failed ' + JSON.stringify(completed.data));
   return { chair, setup: s };
 }
 export async function makeUser(chair, body) {
-  const r = await chair.post('/api/admin/users', { reason: 'آزمون', ...body });
+  fixtureCounter++;
+  const username = body.username || 'fixture-user-' + fixtureCounter;
+  const password = body.password || 'Fixture-Pass-' + fixtureCounter + '-Z';
+  const payload = { username, password, reason: 'آزمون', ...body };
+  const r = await chair.post('/api/admin/users', payload);
   if (r.status !== 201) throw new Error('makeUser failed ' + JSON.stringify(r.data));
-  return r.data;
+  const env = chair.env;
+  env.__testLoginAliases ||= {};
+  if (body.unit) env.__testLoginAliases[String(body.unit)] = username;
+  if (body.phone) env.__testLoginAliases[String(body.phone)] = username;
+  return { ...r.data, username, password, tempPassword: password };
 }
-export async function activate(env, identifier, temp, newPw) {
+export async function activate(env, identifier, initialPassword, newPassword) {
+  const username = await resolveTestUsername(env, identifier);
   const c = new Client(env);
-  const l = await c.login(identifier, temp);
+  const l = await c.login(username || identifier, initialPassword);
   if (l.status !== 200) throw new Error('activate login failed ' + JSON.stringify(l.data));
-  const p = await c.post('/api/password', { newPassword: newPw });
-  if (p.status !== 200) throw new Error('activate password failed ' + JSON.stringify(p.data));
+  if (newPassword && newPassword !== initialPassword) {
+    const p = await c.post('/api/password', { newPassword });
+    if (p.status !== 200) throw new Error('activate password failed ' + JSON.stringify(p.data));
+  }
   return c;
 }

@@ -13,7 +13,7 @@ import './registration.js';
 import { runReminders } from './reminders.js';
 import { syncOfficialCalendar } from './calendar.js';
 
-const ALLOWED_WHILE_FORCED = ['/api/me', '/api/password', '/api/logout'];
+const ALLOWED_WHILE_FORCED = ['/api/me', '/api/initial-credentials', '/api/logout'];
 
 async function handle(request, env, url) {
   if (url.pathname === '/api/health') return reply({ ok: true, app: 'nika' });
@@ -59,7 +59,7 @@ async function handle(request, env, url) {
     // اگر انجام‌دهنده مسئول اصلی این مجوز نباشد، ثبت دلیل پیش از عملیات الزامی است.
     const ownerRole = mutating && perm ? PERMISSION_OWNER[perm] : null;
     ownerRoles = Array.isArray(ownerRole) ? ownerRole : (ownerRole ? [ownerRole] : []);
-    if (!c.user.roles.includes('chair') && ownerRoles.length && !ownerRoles.some(role => c.user.roles.includes(role) || c.user.delegatedRoles?.includes(role))) {
+    if (!c.user.roles.includes('chair') && !c.user.roles.includes('system_admin') && ownerRoles.length && !ownerRoles.some(role => c.user.roles.includes(role) || c.user.delegatedRoles?.includes(role))) {
       let body = {};
       try { body = await request.clone().json(); } catch {}
       const reason = typeof body.reason === 'string' ? body.reason.trim() : '';

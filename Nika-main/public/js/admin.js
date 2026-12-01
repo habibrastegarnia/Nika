@@ -106,7 +106,7 @@ const reload = () => { closeModal(); return loadTab(); };
 const act = (box, sel, fn) => $$(sel, box).forEach(b => b.onclick = () => fn(b).catch(e => toast(e.message)));
 
 // ====================== کاربران ======================
-const EXTRA_OPTS = ['chair', 'finance', 'board', 'executive', 'system_admin', 'caretaker'].map(r => [r, ROLE_FA[r]]);
+const EXTRA_OPTS = ['chair', 'finance', 'board', 'executive', 'caretaker'].map(r => [r, ROLE_FA[r]]);
 const UNIT_OPTIONS = Array.from({ length: 8 }, (_, floor) => Array.from({ length: 4 }, (_, n) => { const unit = `${floor + 1}0${n + 1}`; return [unit, unit]; })).flat();
 async function usersTab() {
   const { users, assignable } = await api('/admin/users'), opts = EXTRA_OPTS.filter(([r]) => assignable.includes(r));
@@ -114,13 +114,16 @@ async function usersTab() {
   const canAssignRoles = can('roles.assign');
   const createCard = canManageUsers ? card('حساب جدید', html`<form id="uNew" novalidate><div class="nika-user-unit-row"><div class="nika-user-unit-select">${fields([{ name: 'unit', label: 'انتخاب واحد', type: 'select', value: '101', options: UNIT_OPTIONS }], 'nika')}</div><div class="nika-user-unit-checks">${fields([{ name: 'owner', label: 'مالک', type: 'checkbox', value: false }, { name: 'resident', label: 'ساکن', type: 'checkbox', value: false }], 'nika')}</div></div>${fields([
       { name: 'name', label: 'نام و نام خانوادگی', required: true },
+      { name: 'username', label: 'نام کاربری ورود', required: true, dir: 'ltr', autocomplete: 'username' },
+      { name: 'password', label: 'رمز عبور', type: 'password', required: true, dir: 'ltr', autocomplete: 'new-password' },
+      { name: 'confirmPassword', label: 'تکرار رمز عبور', type: 'password', required: true, dir: 'ltr', autocomplete: 'new-password' },
       { name: 'gender', label: 'جنسیت', type: 'select', value: 'unspecified', options: [['female','خانم'],['male','آقا'],['unspecified','تمایلی به اعلام ندارم']] },
       { name: 'phone', label: 'شماره تلفن همراه', required: true, inputmode: 'tel', dir: 'ltr' },
       { name: 'secondaryPhone', label: 'شماره تماس پشتیبان', inputmode: 'tel', dir: 'ltr', hint: 'اختیاری؛ برای تماس اضطراری یا مواقع عدم دسترسی به شماره اصلی.' },
       { name: 'contractStartDate', label: 'تاریخ شروع قرارداد (شمسی)', type: 'date', dateSeparator: '-', dir: 'ltr' },
       { name: 'contractEndDate', label: 'تاریخ پایان قرارداد (شمسی)', type: 'date', dateSeparator: '-', dir: 'ltr' },
       ...(opts.length ? [{ name: 'roles', label: 'نقش‌های انتخابی', type: 'checks', options: opts, value: [] }] : [])], 'nika')}
-      <div class="nika-footnote">برای حساب مالک یا ساکن، گزینه مربوط را انتخاب کنید. تعیین نقش‌های مدیریتی فقط در اختیار رئیس هیئت‌مدیره است.</div>
+      <div class="nika-footnote">نام کاربری و رمز عبور را مدیر هنگام ساخت حساب تعیین می‌کند؛ هیچ‌کدام از شماره واحد یا شماره موبایل ساخته نمی‌شوند. رمز باید حداقل ۸ نویسه و غیرعددیِ صرف باشد.</div>
       <div class="nika-actions"><button class="nika-primary" type="submit">ساخت حساب</button></div></form>`) : '';
   return {
     html: html`<div class="nika-admincard">
@@ -141,9 +144,10 @@ async function usersTab() {
         if (form) onSubmit(form, async d => {
           if (!d.owner && !d.resident) throw new Error('نوع حساب را مشخص کنید: مالک یا ساکن.');
           const accountType = d.owner && d.resident ? 'both' : (d.owner ? 'owner' : 'resident');
-          const body = { unit: d.unit, name: d.name, gender: d.gender, phone: d.phone, secondaryPhone: d.secondaryPhone, contractStartDate: d.contractStartDate, contractEndDate: d.contractEndDate, accountType, roles: d.roles || [] };
+          if (d.password !== d.confirmPassword) throw new Error('رمز عبور و تکرار آن یکسان نیستند.');
+          const body = { unit: d.unit, name: d.name, username: d.username, password: d.password, gender: d.gender, phone: d.phone, secondaryPhone: d.secondaryPhone, contractStartDate: d.contractStartDate, contractEndDate: d.contractEndDate, accountType, roles: d.roles || [] };
           await api('/admin/users', { method: 'POST', body });
-          closeModal(); toast('حساب ساخته شد؛ نام کاربری شماره واحد و رمز اولیه شماره موبایل ثبت‌شده است.'); reload();
+          closeModal(); toast('حساب با نام کاربری و رمز تعیین‌شده ساخته شد.'); reload();
         });
       };
       const search = $('#uSearch', box);
@@ -152,20 +156,21 @@ async function usersTab() {
     }
   };
 }
-const userCard = u => html`<button type="button" class="nika-usercard" data-open-user="${u.id}" data-q="${normDigits(`${u.name} ${u.phone} ${u.unit || ''}`).toLowerCase()}" style="width:100%;text-align:right;color:inherit;cursor:pointer;border:1px solid #ffffff10">
+const userCard = u => html`<button type="button" class="nika-usercard" data-open-user="${u.id}" data-q="${normDigits(`${u.name} ${u.username || ''} ${u.phone} ${u.unit || ''}`).toLowerCase()}" style="width:100%;text-align:right;color:inherit;cursor:pointer;border:1px solid #ffffff10">
   <strong>${u.name} ${u.active ? '' : html`<span class="page-chip red">غیرفعال</span>`} ${u.must_change_password ? html`<span class="page-chip amber">تغییر رمز الزامی</span>` : ''}</strong>
-  <small>${baseRoleLabel(u, false) || (u.account_type === 'staff' ? ACCOUNT_FA.staff : 'کاربر ساختمان')}${u.unit ? ' · واحد ' + u.unit : ''} · ${u.phone}</small>
+  <small>شناسه ورود: ${u.username || '—'} · ${baseRoleLabel(u, false) || (u.account_type === 'staff' ? ACCOUNT_FA.staff : 'کاربر ساختمان')}${u.unit ? ' · واحد ' + u.unit : ''} · ${u.phone}</small>
   <span class="nika-rolechips">${userRoleLabels(u).map(label => html`<span>${label}</span>`)}</span>
 </button>`;
 function showUserDetails(u, opts) {
   if (!u) return;
   const privileged = u.roles.some(r => ['chair','finance','board','executive','system_admin'].includes(r));
   const canManageTarget = can('users.manage') && (can('roles.assign') || !privileged);
-  const canReset = canManageTarget && u.id !== S.user.id && u.account_type !== 'staff' && !u.roles.includes('system_admin');
+  const canReset = canManageTarget && u.id !== S.user.id && !u.roles.includes('system_admin');
   const canDelete = can('users.delete') && can('roles.assign') && u.id !== S.user.id && !u.roles.includes('system_admin');
   const modal = openModal('اطلاعات کاربر', html`<div class="profile-panel">
     <div class="profile-cover"><div><strong>${u.name}</strong><small>${userRoleLabels(u).join('، ') || (u.account_type === 'staff' ? ACCOUNT_FA.staff : 'کاربر ساختمان')}</small></div></div>
     <div class="profile-details">
+      <div class="profile-detail"><small>نام کاربری</small><strong dir="ltr">${u.username || '—'}</strong></div>
       <div class="profile-detail"><small>شماره واحد</small><strong>${u.unit || '—'}</strong></div>
       <div class="profile-detail"><small>نوع حساب</small><strong>${baseRoleLabel(u, false) || (u.account_type === 'staff' ? ACCOUNT_FA.staff : 'کاربر ساختمان')}</strong></div>
       <div class="profile-detail"><small>شماره موبایل</small><strong>${u.phone || '—'}</strong></div>
@@ -206,14 +211,14 @@ function showUserDetails(u, opts) {
 function editUser(u, opts) {
   const baseOptions = u.account_type === 'staff' ? [] : [['owner', 'مالک'], ['resident', 'ساکن']].filter(([r]) => !u.roles.includes(r));
   const m = openModal('ویرایش حساب', html`<form class="nika-form" novalidate>${fields([
-    { name: 'name', label: 'نام و نام خانوادگی', value: u.name, required: true }, { name: 'gender', label: 'جنسیت', type: 'select', value: u.gender || 'unspecified', options: [['female','خانم'],['male','آقا'],['unspecified','تمایلی به اعلام ندارم']] }, { name: 'phone', label: 'شماره تلفن همراه', value: u.phone, dir: 'ltr', inputmode: 'tel' }, { name: 'secondaryPhone', label: 'شماره تماس پشتیبان', value: u.secondary_phone || '', dir: 'ltr', inputmode: 'tel' },
+    { name: 'name', label: 'نام و نام خانوادگی', value: u.name, required: true }, { name: 'username', label: 'نام کاربری ورود', value: u.username || '', required: true, dir: 'ltr', autocomplete: 'username' }, { name: 'gender', label: 'جنسیت', type: 'select', value: u.gender || 'unspecified', options: [['female','خانم'],['male','آقا'],['unspecified','تمایلی به اعلام ندارم']] }, { name: 'phone', label: 'شماره تلفن همراه', value: u.phone, dir: 'ltr', inputmode: 'tel' }, { name: 'secondaryPhone', label: 'شماره تماس پشتیبان', value: u.secondary_phone || '', dir: 'ltr', inputmode: 'tel' },
     { name: 'contractStartDate', label: 'تاریخ شروع قرارداد (شمسی)', type: 'date', dateSeparator: '-', dir: 'ltr', value: u.contract_start_date || '' },
     { name: 'contractEndDate', label: 'تاریخ پایان قرارداد (شمسی)', type: 'date', dateSeparator: '-', dir: 'ltr', value: u.contract_end_date || '' },
     ...(baseOptions.length ? [{ name: 'addBaseRoles', label: 'افزودن نقش پایه به همین حساب', type: 'checks', options: baseOptions, value: [] }] : []),
     ...(opts.length ? [{ name: 'roles', label: 'نقش‌های مدیریتی', type: 'checks', options: opts, value: u.roles }] : []),
     { name: 'active', label: 'حساب فعال باشد', type: 'checkbox', value: u.active }], 'nika')}<div class="nika-actions"><button class="nika-primary" type="submit">ذخیره</button></div></form>`);
   onSubmit($('form', m), async d => {
-    const body = { name: d.name, gender: d.gender, phone: d.phone, secondaryPhone: d.secondaryPhone, contractStartDate: d.contractStartDate, contractEndDate: d.contractEndDate };
+    const body = { name: d.name, username: d.username, gender: d.gender, phone: d.phone, secondaryPhone: d.secondaryPhone, contractStartDate: d.contractStartDate, contractEndDate: d.contractEndDate };
     if (baseOptions.length && d.addBaseRoles?.length) body.addBaseRoles = d.addBaseRoles;
     if (opts.length) body.roles = d.roles; if (d.active !== u.active) body.active = d.active;
     if (!can('roles.assign') && !S.user.roles.includes('executive') && !(S.user.delegatedRoles || []).includes('executive')) { const reason = await promptText('ثبت دلیل انجام خارج از مسئولیت', 'چرا این اطلاعات را به‌جای مسئول اصلی مدیریت کاربران تغییر می‌دهید؟', 'ثبت دلیل'); if (!reason) return; body.reason = reason; }

@@ -22,9 +22,9 @@ function initGate() {
   };
   $('#forceForm').onsubmit = async e => {
     e.preventDefault(); const err = $('#forceError'); err.textContent = '';
-    const a = $('#fpNew').value, b = $('#fpNew2').value;
+    const username = $('#fpUsername').value.trim(), a = $('#fpNew').value, b = $('#fpNew2').value;
     if (a !== b) { err.textContent = 'تکرار رمز با رمز جدید یکسان نیست'; return; }
-    try { const r = await api('/password', { method: 'POST', body: { newPassword: a } }); $('#fpNew').value = $('#fpNew2').value = ''; toast('رمز عبور ذخیره شد'); await enter(r.user); }
+    try { const r = await api('/initial-credentials', { method: 'POST', body: { username, newPassword: a } }); $('#fpUsername').value = $('#fpNew').value = $('#fpNew2').value = ''; toast('نام کاربری و رمز عبور تغییر کرد'); await enter(r.user); }
     catch (e2) { err.textContent = e2.message; }
   };
   $('#forceLogout').onclick = logout;

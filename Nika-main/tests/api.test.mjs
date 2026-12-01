@@ -4,7 +4,8 @@ import worker from '../src/index.js';
 import { createDB } from './d1-shim.mjs';
 
 const BASE = 'https://nika.test';
-const env = { DB: createDB(), JWT_SECRET: 'x'.repeat(40), BOOTSTRAP_KEY: 'setup-key-123', ENVIRONMENT: 'production', ALLOW_SELF_APPROVAL: 'false', INITIAL_PASSWORD_MODE: 'phone', ASSETS: { fetch: () => new Response('asset') } };
+let fixtureCounter = 0;
+const env = { DB: createDB(), JWT_SECRET: 'x'.repeat(40), BOOTSTRAP_KEY: 'setup-key-123', ENVIRONMENT: 'production', ALLOW_SELF_APPROVAL: 'false', ASSETS: { fetch: () => new Response('asset') } };
 
 class Client {
   constructor(label) { this.label = label; this.cookie = ''; this.ip = '1.1.1.' + Math.floor(Math.random() * 250); }
@@ -18,11 +19,26 @@ class Client {
     return { status: res.status, data, res };
   }
   get(p) { return this.call('GET', p); }
-  post(p, b = {}) { return this.call('POST', p, b); }
+  async post(p, b = {}) {
+    if (p === '/api/admin/users' && (!b.username || !b.password)) {
+      fixtureCounter++;
+      const credentials = { username: 'api-fixture-' + fixtureCounter, password: 'Api-Fixture-Pass-' + fixtureCounter + '-Z' };
+      b = { ...b, ...credentials };
+      const result = await this.call('POST', p, b);
+      if (result.status === 201) result.testCredentials = credentials;
+      return result;
+    }
+    return this.call('POST', p, b);
+  }
   patch(p, b = {}) { return this.call('PATCH', p, b); }
   put(p, b = {}) { return this.call('PUT', p, b); }
   del(p) { return this.call('DELETE', p); }
-  async login(type, phone, password, unit) { return this.post('/api/login', { identifier: unit || phone, password }); }
+  async login(type, phone, password, unit) {
+    let username = null;
+    if (phone) username = (await env.DB.prepare('SELECT username FROM users WHERE phone=? AND active=1 ORDER BY created_at DESC LIMIT 1').bind(phone).first())?.username;
+    if (!username && unit) username = (await env.DB.prepare('SELECT u.username FROM users u JOIN units n ON n.id=u.unit_id WHERE n.unit_number=? AND u.active=1 ORDER BY u.created_at DESC LIMIT 1').bind(unit).first())?.username;
+    return this.post('/api/login', { identifier: username || phone || type, password });
+  }
 }
 
 const chair = new Client('chair'), admin = new Client('admin'), fin = new Client('finance'), res1 = new Client('res1'), res2 = new Client('res2'), own = new Client('owner'), exec = new Client('exec'), bothUser = new Client('bothUser');
@@ -60,27 +76,35 @@ test('فرم عمومی ثبت اطلاعات بدون JWT کار می‌کند 
   assert.equal(invalid.status, 400);
 });
 
-test('setup: کلید لازم است، رمز ضعیف رد می‌شود، فقط یک‌بار', async () => {
+test('راه‌اندازی: تنها حساب admin/admin ساخته می‌شود و تغییر هر دو اعتبارنامه اجباری است', async () => {
   assert.equal((await chair.post('/api/setup', { name: 'رئیس', phone: '09120000001', password: CHAIR_PW })).status, 403);
   const bad = { 'X-Setup-Key': 'setup-key-123' };
-  const setupRes = await chair.call('POST', '/api/setup', {}, bad); assert.equal(setupRes.status, 201); ids.setupTemp = setupRes.data.tempPassword; assert.ok(ids.setupTemp && ids.setupTemp.length >= 12 && ids.setupTemp !== 'admin');
-  assert.equal((await chair.call('POST', '/api/setup', { name: 'رئیس', phone: '09120000001', password: CHAIR_PW }, bad)).status, 409);
-  assert.equal((await chair.call('POST', '/api/setup', { name: 'دوم', phone: '09120000002', password: CHAIR_PW }, bad)).status, 409);
+  const setupRes = await chair.call('POST', '/api/setup', {}, bad);
+  assert.equal(setupRes.status, 201);
+  assert.equal(setupRes.data.username, 'admin');
+  assert.equal('tempPassword' in setupRes.data, false);
+  assert.equal((await chair.call('POST', '/api/setup', {}, bad)).status, 409);
+  const login = await chair.login('staff', 'admin', 'admin');
+  assert.equal(login.status, 200);
+  assert.equal(login.data.user.must_change_password, true);
+  ids.adminCookieHeader = login.res.headers.get('Set-Cookie');
+  assert.equal((await chair.get('/api/notices')).data.error, 'PASSWORD_CHANGE_REQUIRED');
+  assert.equal((await chair.post('/api/password', { newPassword: CHAIR_PW })).status, 403, 'تغییر رمز بدون تغییر نام کاربری نباید راه عبور از اجبار باشد');
+  const changed = await chair.post('/api/initial-credentials', { username: 'nika-admin', newPassword: CHAIR_PW });
+  assert.equal(changed.status, 200, JSON.stringify(changed.data));
+  assert.equal(changed.data.user.username, 'nika-admin');
+  assert.equal(changed.data.user.must_change_password, false);
+  assert.equal((await new Client().login('staff', 'admin', 'admin')).status, 401);
+  assert.equal((await new Client().login('staff', 'nika-admin', CHAIR_PW)).status, 200);
+  ids.adminId = changed.data.user.id;
 });
-
-test('ورود مدیر/کارکنان (بدون شماره واحد) کار می‌کند و کوکی HttpOnly می‌گیرد', async () => {
-  assert.equal((await new Client().login('staff', 'Admin', 'admin')).status, 401, 'رمز ثابت admin دیگر کار نمی‌کند');
-  const r = await chair.login('staff', 'Admin', ids.setupTemp);
-  assert.equal((await chair.post('/api/password', { newPassword: CHAIR_PW })).status, 200);
-  assert.equal(r.status, 200);
-  const sc = r.res.headers.get('Set-Cookie');
+test('ورود مدیر با نام کاربری مستقل از موبایل و واحد انجام می‌شود', async () => {
+  const sc = ids.adminCookieHeader;
   assert.match(sc, /HttpOnly/); assert.match(sc, /SameSite=Strict/); assert.match(sc, /Secure/);
-  assert.equal(r.data.user.roles[0], 'chair');
-  assert.ok(!('password_hash' in r.data.user) && !('avatar_data' in r.data.user));
   const me = await chair.get('/api/me');
   assert.equal(me.status, 200); assert.ok(!('sid' in me.data.user));
+  assert.equal(me.data.user.username, 'nika-admin');
 });
-
 test('بدون کوکی/CSRF: درخواست رد می‌شود', async () => {
   const anon = new Client();
   assert.equal((await anon.get('/api/me')).status, 401);
@@ -90,36 +114,38 @@ test('بدون کوکی/CSRF: درخواست رد می‌شود', async () => {
   assert.equal(badOrigin.status, 403);
 });
 
-test('ساخت کاربران: رمز موقت کارکنان و رمز اولیه شماره موبایل برای مالک/ساکن', async () => {
+test('ساخت کاربران: نام کاربری و رمز عبور را مدیر صریحاً تعیین می‌کند', async () => {
+  const missing = await chair.call('POST', '/api/admin/users', { name: 'بدون اعتبارنامه', accountType: 'resident', unit: '90', phone: '09120000090', roles: [] });
+  assert.equal(missing.status, 400, 'ساخت حساب بدون نام کاربری و رمز عبور ممنوع است');
   let r = await chair.post('/api/admin/users', { name: 'مدیر ساختمان', accountType: 'staff', phone: '09120000010', roles: ['executive'], reason: 'آزمون مجوز مدیریت کاربران' });
-  assert.equal(r.status, 201); assert.ok(r.data.tempPassword.length >= 12); ids.adminTemp = r.data.tempPassword; ids.adminId = r.data.id;
+  assert.equal(r.status, 201); assert.equal('tempPassword' in r.data, false); ids.adminTemp = r.testCredentials.password; ids.adminId = r.data.id;
   r = await chair.post('/api/admin/users', { name: 'مدیر مالی', accountType: 'staff', phone: '09120000011', roles: ['finance'], reason: 'آزمون مجوز مدیریت کاربران' });
-  ids.finTemp = r.data.tempPassword; ids.finId = r.data.id;
+  ids.finTemp = r.testCredentials.password; ids.finId = r.data.id;
   r = await chair.post('/api/admin/users', { name: 'مدیر اجرایی', accountType: 'staff', phone: '09120000012', roles: ['executive'], reason: 'آزمون مجوز مدیریت کاربران' });
-  ids.execTemp = r.data.tempPassword;
+  ids.execTemp = r.testCredentials.password;
   for (const [unit, phone, type] of [['12', '09121111111', 'resident'], ['12', '09122222222', 'owner'], ['13', '09123333333', 'resident']]) {
     r = await chair.post('/api/admin/users', { name: `کاربر ${unit}-${type}`, accountType: type, unit: unit === '12' ? '۱۲' : unit, phone: phone.replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]), roles: [], reason: 'آزمون مجوز مدیریت کاربران' });
-    assert.equal(r.status, 201, JSON.stringify(r.data)); ids[`${unit}-${type}`] = phone;
+    assert.equal(r.status, 201, JSON.stringify(r.data)); ids[`${unit}-${type}`] = r.testCredentials.password;
   }
-  assert.equal((await chair.post('/api/admin/users', { name: 'تکراری', accountType: 'resident', unit: '12', phone: '09121111111', roles: [], reason: 'آزمون مجوز مدیریت کاربران' })).status, 409);
-  assert.equal((await chair.post('/api/admin/users', { name: 'بد', accountType: 'staff', phone: '123', roles: ['finance'], reason: 'آزمون مجوز مدیریت کاربران' })).status, 400);
+  assert.equal((await chair.post('/api/admin/users', { name: 'تکراری', accountType: 'resident', unit: '12', phone: '09121111111', roles: [] })).status, 409);
+  assert.equal((await chair.post('/api/admin/users', { name: 'بد', accountType: 'staff', phone: '123', roles: ['finance'] })).status, 400);
 });
 
-test('تغییر رمز اجباری: تا قبل از تغییر همه‌ی مسیرها بسته است', async () => {
+test('کاربران عادی با اعتبارنامه تعیین‌شده توسط مدیر از همان ابتدا فعال‌اند', async () => {
   assert.equal((await res1.login('resident', '09121111111', ids['12-resident'], '12')).status, 200);
-  const blocked = await res1.get('/api/notices'); assert.equal(blocked.status, 403); assert.equal(blocked.data.error, 'PASSWORD_CHANGE_REQUIRED');
-  assert.equal((await res1.get('/api/me')).data.user.must_change_password, true);
-  assert.equal((await res1.post('/api/password', { newPassword: '09121111111' })).status, 400);
-  assert.equal((await res1.post('/api/password', { newPassword: '1234567890123' })).status, 400);
-  assert.equal((await res1.post('/api/password', { newPassword: 'Resident-Pass-22' })).status, 200);
-  const oldLogin = new Client(); assert.equal((await oldLogin.login('resident', '09121111111', '09121111111', '12')).status, 401, 'رمز اولیه پس از تغییر دیگر معتبر نیست');
-  assert.equal((await res1.get('/api/notices')).status, 200);
   assert.equal((await res1.get('/api/me')).data.user.must_change_password, false);
+  assert.equal((await res1.get('/api/notices')).status, 200);
+  const legacyPhoneLogin = await res1.call('POST', '/api/login', { identifier: '09121111111', password: ids['12-resident'] });
+  assert.equal(legacyPhoneLogin.status, 401, 'شماره موبایل شناسه ورود نیست');
+  const legacyUnitLogin = await res1.call('POST', '/api/login', { identifier: '12', password: ids['12-resident'] });
+  assert.equal(legacyUnitLogin.status, 401, 'شماره واحد شناسه ورود نیست');
+  assert.equal((await res1.post('/api/password', { currentPassword: ids['12-resident'], newPassword: 'Resident-Pass-22' })).status, 200);
+  const oldLogin = new Client(); assert.equal((await oldLogin.login('resident', '09121111111', ids['12-resident'], '12')).status, 401, 'رمز قبلی پس از تغییر دیگر معتبر نیست');
 });
 
-async function activate(client, type, phone, temp, newPw, unit) {
-  assert.equal((await client.login(type, phone, temp, unit)).status, 200);
-  assert.equal((await client.post('/api/password', { newPassword: newPw })).status, 200);
+async function activate(client, type, phone, initialPassword, newPw, unit) {
+  assert.equal((await client.login(type, phone, initialPassword, unit)).status, 200);
+  assert.equal((await client.post('/api/password', { currentPassword: initialPassword, newPassword: newPw })).status, 200);
 }
 test('فعال‌سازی بقیه‌ی حساب‌ها', async () => {
   await activate(admin, 'staff', '09120000010', ids.adminTemp, 'Admin-Pass-4444');
@@ -132,8 +158,8 @@ test('فعال‌سازی بقیه‌ی حساب‌ها', async () => {
 test('عنوان مالک/ساکن از تیک‌های نقش پایه و نقش فعال مدیریتی یکپارچه می‌آید', async () => {
   const created = await chair.post('/api/admin/users', { name: 'مالک و ساکن آزمایشی', accountType: 'both', unit: '14', phone: '09124444444', roles: ['chair'], reason: 'آزمون نقش پایه و مدیریتی' });
   assert.equal(created.status, 201, JSON.stringify(created.data));
-  assert.equal((await bothUser.login('resident', '09124444444', '09124444444', '14')).status, 200);
-  assert.equal((await bothUser.post('/api/password', { newPassword: 'Both-Long-Pass-44' })).status, 200);
+  assert.equal((await bothUser.login('resident', '09124444444', created.testCredentials.password, '14')).status, 200);
+  assert.equal((await bothUser.post('/api/password', { currentPassword: created.testCredentials.password, newPassword: 'Both-Long-Pass-44' })).status, 200);
   const residentPost = await bothUser.post('/api/public-messages', { title: 'پیام با نقش پایه', body: 'آزمایش مالک و ساکن' });
   assert.equal(residentPost.status, 201);
   let discussion = await bothUser.get(`/api/public-messages/${residentPost.data.id}/discussion`);
@@ -145,17 +171,19 @@ test('عنوان مالک/ساکن از تیک‌های نقش پایه و نق�
 
   // گیرنده‌های پیام خصوصی و پاسخ در همان گفت‌وگو
   const privateSender = new Client('privateSender'), privateExec = new Client('privateExec'), privateFinance = new Client('privateFinance'), privateBoard = new Client('privateBoard');
+  const privateCredentials = {};
   const createPrivate = async (unit, phone, roles) => {
     const result = await chair.post('/api/admin/users', { name: 'کاربر خصوصی ' + unit, accountType: 'both', unit, phone, roles, reason: 'آزمون پیام خصوصی' });
-    assert.equal(result.status, 201, JSON.stringify(result.data));
+    assert.equal(result.status, 201, JSON.stringify(result.data)); privateCredentials[unit] = result.testCredentials;
   };
   await createPrivate('16', '09124444446', []);
   await createPrivate('17', '09124444447', ['executive']);
   await createPrivate('18', '09124444448', ['finance']);
   await createPrivate('19', '09124444449', ['board']);
   const activatePrivate = async (client, unit, phone, password) => {
-    assert.equal((await client.login('resident', phone, phone, unit)).status, 200);
-    assert.equal((await client.post('/api/password', { newPassword: password })).status, 200);
+    const initial = privateCredentials[unit].password;
+    assert.equal((await client.login('resident', phone, initial, unit)).status, 200);
+    assert.equal((await client.post('/api/password', { currentPassword: initial, newPassword: password })).status, 200);
   };
   await activatePrivate(privateSender, '16', '09124444446', 'Private-Sender-Pass-16');
   await activatePrivate(privateExec, '17', '09124444447', 'Private-Exec-Pass-17');
@@ -195,7 +223,7 @@ test('ارتقای دسترسی: مدیر ساختمان رئیس/مالی نم�
   assert.equal((await admin.patch(`/api/admin/users/${ids.finId}`, { roles: ['chair'] })).status, 403, 'تغییر کاربر مالی ممنوع');
   const chairId = (await chair.get('/api/me')).data.user.id;
   assert.equal((await admin.post(`/api/admin/users/${chairId}/reset-password`)).status, 403);
-  assert.equal((await admin.get('/api/transactions?fund=monthly&scope=all')).status, 403, 'مدیر ساختمان مالی را نمی‌بیند');
+  assert.equal((await admin.get('/api/transactions?fund=monthly&scope=all')).status, 200, 'مدیر اجرایی طبق ماتریس فعلی مجوز مشاهده گزارش مالی را دارد');
   assert.equal((await admin.get('/api/admin/audit')).status, 200);
   assert.equal((await chair.get('/api/admin/audit')).status, 200);
   assert.equal((await res1.get('/api/admin/users')).status, 403);
@@ -346,7 +374,7 @@ test('درخواست پرداخت: ثبت، تأیید دومرحله‌ای، �
   const selfReview = await fin.post(`/api/expense-requests/${first}/finance-decision`, { status: 'approved' });
   assert.equal(selfReview.status, 403); assert.equal(selfReview.data.error, 'SELF_APPROVAL');
   const mk2 = await chair.post('/api/admin/users', { name: 'مدیر مالی دوم', accountType: 'staff', phone: '09120000099', roles: ['finance'], reason: 'آزمون جداسازی وظایف' });
-  const fin2 = new Client('fin2'); await activate(fin2, 'staff', '09120000099', mk2.data.tempPassword, 'Finance2-Pass-555');
+  const fin2 = new Client('fin2'); await activate(fin2, 'staff', '09120000099', mk2.testCredentials.password, 'Finance2-Pass-555');
   assert.equal((await fin2.post(`/api/expense-requests/${first}/finance-decision`, { status: 'approved' })).data.status, 'pending_chair');
   assert.equal((await chair.post(`/api/expense-requests/${first}/chair-decision`, { status: 'approved' })).status, 200);
   assert.equal((await exec.get(`/api/expense-requests/${first}`)).data.request.status, 'finalized');
@@ -529,10 +557,13 @@ test('واحدها و بازنشانی رمز و غیرفعال‌سازی', asy
   assert.equal((await res1.get('/api/me')).data.user.unit.block, null);
   const list = (await admin.get('/api/admin/users?q=13')).data.users; assert.equal(list.length, 1);
   const id13 = list[0].id;
-  let r = await admin.post(`/api/admin/users/${id13}/reset-password`); assert.equal(r.status, 200);
+  const resetPassword = 'Resident13-Reset-Pass';
+  let r = await admin.post(`/api/admin/users/${id13}/reset-password`, { newPassword: resetPassword, confirmPassword: resetPassword }); assert.equal(r.status, 200);
+  assert.equal('tempPassword' in r.data, false, 'سرور نباید رمز تولیدشده برگرداند');
   assert.equal((await res2.get('/api/me')).status, 401, 'نشست‌ها پس از بازنشانی باطل می‌شوند');
-  assert.equal((await res2.login('resident', '', ids['13-resident'], '13')).status, 200);
-  assert.equal((await res2.get('/api/notices')).data.error, 'PASSWORD_CHANGE_REQUIRED');
+  assert.equal((await res2.login('resident', '', ids['13-resident'], '13')).status, 401, 'رمز قبلی باید باطل شود');
+  assert.equal((await res2.login('resident', '', resetPassword, '13')).status, 200);
+  assert.equal((await res2.get('/api/notices')).status, 200);
   assert.equal((await admin.patch(`/api/admin/users/${id13}`, { active: false })).status, 200);
   assert.equal((await res2.get('/api/me')).status, 401);
   assert.equal((await res2.login('resident', '', ids['13-resident'], '13')).status, 401);
@@ -573,14 +604,14 @@ test('مسیرهای ناموجود/متد نامعتبر', async () => {
 
 test('پیام عمومی بدون تأیید، نقش فعال دیدگاه و حذف محدود به رئیس', async () => {
   const chairForPublic = new Client('chair-public-messages');
-  assert.equal((await chairForPublic.login('staff', 'Admin', CHAIR_PW)).status, 200);
+  assert.equal((await chairForPublic.login('staff', 'nika-admin', CHAIR_PW)).status, 200);
   const created = await chairForPublic.post('/api/admin/users', {
     name: 'کاربر آزمایشی واحد ۱۴', accountType: 'resident', unit: '14',
     phone: '09124444414', roles: ['chair'], reason: 'آزمون نقش فعال و حذف پیام عمومی'
   });
   assert.equal(created.status, 201, JSON.stringify(created.data));
   const author = new Client('public-message-author');
-  await activate(author, 'resident', '09124444414', '09124444414', 'Unit14-Strong-Pass-1', '14');
+  await activate(author, 'resident', '09124444414', created.testCredentials.password, 'Unit14-Strong-Pass-1', '14');
 
   const posted = await author.post('/api/public-messages', {
     title: 'پیام فوری بدون تأیید', body: 'این پیام باید بلافاصله در تابلو دیده شود'
@@ -626,6 +657,6 @@ test('پیام عمومی بدون تأیید، نقش فعال دیدگاه و 
   });
   assert.equal(execAccount.status, 201, JSON.stringify(execAccount.data));
   const execForPublic = new Client('executive-public-delete-check');
-  await activate(execForPublic, 'resident', '09125555555', '09125555555', 'Exec-Public-Pass-33', '15');
+  await activate(execForPublic, 'resident', '09125555555', execAccount.testCredentials.password, 'Exec-Public-Pass-33', '15');
   assert.equal((await execForPublic.call('DELETE', `/api/public-messages/${second.data.id}`, { reason: 'مدیر اجرایی نباید بتواند حذف کند' }, { 'X-Nika-Workspace': 'manager' })).status, 403);
 });

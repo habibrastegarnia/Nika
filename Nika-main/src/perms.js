@@ -1,6 +1,6 @@
 // نقش‌ها و مجوزها. کنترل دسترسی همیشه سمت سرور انجام می‌شود.
 export const ROLES = ['owner', 'resident', 'chair', 'finance', 'board', 'executive', 'system_admin', 'caretaker'];
-export const EXTRA_ROLES = ['chair', 'finance', 'board', 'executive', 'system_admin', 'caretaker'];
+export const EXTRA_ROLES = ['chair', 'finance', 'board', 'executive', 'caretaker'];
 
 const BASE = ['notices.read', 'requests.create', 'messages.use', 'profile.write'];
 export const ROLE_PERMS = {
@@ -30,7 +30,7 @@ export const ROLE_PERMS = {
     'finance.owner.read', 'finance.monthly.read', 'finance.reports',
     'requests.manage', 'messages.manage', 'notices.manage', 'public.messages.delete',
     'rules.manage', 'resolutions.manage', 'events.manage', 'documents.manage',
-    'reports.read', 'audit.read', 'backup.manage'
+    'reports.read', 'audit.read', 'backup.manage', 'system.settings', 'system.data.manage'
   ]
 };
 

@@ -138,13 +138,6 @@ export async function verifyToken(value, secret) {
     return p.exp > Date.now() / 1000 ? p : null;
   } catch { return null; }
 }
-const TEMP_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
-export function tempPassword() {
-  const r = crypto.getRandomValues(new Uint8Array(12));
-  let s = ''; for (const x of r) s += TEMP_ALPHABET[x % TEMP_ALPHABET.length];
-  return s + '7a';
-}
-
 export async function audit(db, actor, action, type, entity, details = {}, meta = {}) {
   await db.prepare('INSERT INTO audit_logs(id,actor_id,action,entity_type,entity_id,details,actor_role,is_delegate,reason) VALUES(?,?,?,?,?,?,?,?,?)')
     .bind(
