@@ -87,7 +87,7 @@ R('POST', '/api/setup', { public: true }, async c => {
     "INSERT INTO users(id,unit_id,account_type,name,username,phone,email,password_hash,password_salt,must_change_password) SELECT ?,NULL,'staff','مدیر اصلی','admin','00000000000',NULL,?,?,1 WHERE NOT EXISTS (SELECT 1 FROM users)"
   ).bind(uid, ph, salt).run();
   if (!created.meta.changes) throw err(409, 'ALREADY_INITIALIZED', 'سامانه قبلاً راه‌اندازی شده است');
-  await c.db.prepare('INSERT INTO user_roles(user_id,role) VALUES(?,?)').bind(uid, 'system_admin').run();
+  await c.db.prepare('INSERT INTO user_roles(user_id,role) VALUES(?,?)').bind(uid, 'chair').run();
   await audit(c.db, uid, 'bootstrap', 'user', uid, { username: 'admin', initialCredential: true, forcedCredentialChange: true });
   return reply({ ok: true, username: 'admin', message: 'حساب مدیر اصلی با اعتبارنامه اولیه admin ساخته شد. در اولین ورود، نام کاربری و رمز عبور جدید تعیین کنید.' }, 201);
 });
