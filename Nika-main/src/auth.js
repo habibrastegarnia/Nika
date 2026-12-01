@@ -135,10 +135,11 @@ async function updateProfile(c) {
   if ('gender' in x) { if (!['female','male','unspecified'].includes(x.gender)) throw err(400, 'INVALID_GENDER', 'جنسیت نامعتبر است'); sets.push('gender=?'); vals.push(x.gender); }
   if ('email' in x) {
     const e = optStr(x.email, { max: 120, field: 'ایمیل' });
-    if (e && !/^[^\\s@<>"']+@[^\\s@<>"']+\\.[^\\s@<>"']+$/.test(e)) throw err(400, 'INVALID_EMAIL', 'ایمیل نامعتبر است');
+    if (e && !/^[^\s@<>"']+@[^\s@<>"']+\\.[^\s@<>"']+$/.test(e)) throw err(400, 'INVALID_EMAIL', 'ایمیل نامعتبر است');
     sets.push('email=?'); vals.push(e);
   }
   let needsCurrentPassword = false;
+  let username = '';
   let phone = null;
   if ('username' in x) {
     username = typeof x.username === 'string' ? x.username.trim().toLowerCase() : '';
