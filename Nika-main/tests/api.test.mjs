@@ -610,7 +610,7 @@ test('پیام عمومی بدون تأیید، نقش فعال دیدگاه و 
   });
   assert.equal(created.status, 201, JSON.stringify(created.data));
   const author = new Client('public-message-author');
-  await activate(author, 'resident', '09124444414', '09124444414', 'Unit14-Strong-Pass-1', '14');
+  await activate(author, 'resident', '09124444414', created.testCredentials.password, 'Unit14-Strong-Pass-1', '14');
 
   const posted = await author.post('/api/public-messages', {
     title: 'پیام فوری بدون تأیید', body: 'این پیام باید بلافاصله در تابلو دیده شود'
@@ -656,6 +656,6 @@ test('پیام عمومی بدون تأیید، نقش فعال دیدگاه و 
   });
   assert.equal(execAccount.status, 201, JSON.stringify(execAccount.data));
   const execForPublic = new Client('executive-public-delete-check');
-  await activate(execForPublic, 'resident', '09125555555', '09125555555', 'Exec-Public-Pass-33', '15');
+  await activate(execForPublic, 'resident', '09125555555', execAccount.testCredentials.password, 'Exec-Public-Pass-33', '15');
   assert.equal((await execForPublic.call('DELETE', `/api/public-messages/${second.data.id}`, { reason: 'مدیر اجرایی نباید بتواند حذف کند' }, { 'X-Nika-Workspace': 'manager' })).status, 403);
 });
