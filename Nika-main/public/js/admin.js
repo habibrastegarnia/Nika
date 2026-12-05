@@ -173,7 +173,7 @@ const userCard = u => {
       </span>
       <span class="nika-user-actions" aria-hidden="true">
         ${raw(iconMarkup('pencil'))}
-        ${raw(iconMarkup('toggle-right'))}
+        ${raw(iconMarkup('circle-dot'))}
         ${raw(iconMarkup('trash-2'))}
       </span>
     </span>
