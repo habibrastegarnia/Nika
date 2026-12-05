@@ -271,6 +271,7 @@ async function unitsTab() {
     html: html`<div class="nika-units-page" dir="rtl">
       <section class="nika-building-panel">
         <div class="nika-building-heading"><strong>نمای ساختمان نیکا</strong><span>برای مشاهده وضعیت هر صندوق، حالت موردنظر را انتخاب کنید</span></div>
+        ${can('users.read') ? html`<div class="row-actions"><button type="button" class="nika-secondary sm" data-open-users>فهرست کاربران</button></div>` : ''}
         <div class="nika-building-fund-switch" role="group" aria-label="انتخاب صندوق مالی"><button type="button" class="is-active" data-fund-select="monthly" aria-pressed="true">شارژ ماهیانه</button><button type="button" data-fund-select="owner" aria-pressed="false">شارژ مالکانه</button></div>
         <div class="nika-building-legend"><span><i class="debt"></i>بدهکار</span><span><i class="settled"></i>تسویه</span><span><i class="credit"></i>بستانکار</span></div>
         <div class="nika-building-roof"></div><div class="nika-building-floors">${floors}</div>
@@ -278,6 +279,8 @@ async function unitsTab() {
       </section>
     </div>`,
     bind(box) {
+      const usersButton = $('[data-open-users]', box);
+      if (usersButton) usersButton.onclick = () => showAdmin('users');
       act(box, '[data-fund-select]', b => {
         selectedFund = b.dataset.fundSelect;
         $('[data-fund-select]', box).forEach(button => { const active = button.dataset.fundSelect === selectedFund; button.classList.toggle('is-active', active); button.setAttribute('aria-pressed', String(active)); });
