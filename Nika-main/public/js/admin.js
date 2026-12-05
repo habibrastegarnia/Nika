@@ -152,11 +152,33 @@ async function usersTab() {
     }
   };
 }
-const userCard = u => html`<button type="button" class="nika-usercard" data-open-user="${u.id}" data-q="${normDigits(`${u.name} ${u.phone} ${u.unit || ''}`).toLowerCase()}" style="width:100%;text-align:right;color:inherit;cursor:pointer;border:1px solid #ffffff10">
-  <strong>${u.name} ${u.active ? '' : html`<span class="page-chip red">غیرفعال</span>`} ${u.must_change_password ? html`<span class="page-chip amber">تغییر رمز الزامی</span>` : ''}</strong>
-  <small>${baseRoleLabel(u, false) || (u.account_type === 'staff' ? ACCOUNT_FA.staff : 'کاربر ساختمان')}${u.unit ? ' · واحد ' + u.unit : ''} · ${u.phone}</small>
-  <span class="nika-rolechips">${userRoleLabels(u).map(label => html`<span>${label}</span>`)}</span>
-</button>`;
+const userCard = u => {
+  const managementRoles = userRoleLabels(u).filter(label => !['مالک', 'ساکن', 'مالک/ساکن'].includes(label));
+  const relation = baseRoleLabel(u, false) || (u.account_type === 'staff' ? ACCOUNT_FA.staff : '');
+  return html`<button type="button" class="nika-usercard" data-open-user="${u.id}" data-q="${normDigits(`${u.name} ${u.phone} ${u.unit || ''}`).toLowerCase()}" aria-label="مشاهده اطلاعات ${u.name}">
+    <span class="nika-user-unit">
+      <strong class="nika-user-unit-number">${u.unit || 'بدون واحد'}</strong>
+      ${relation ? html`<small class="nika-user-unit-relation">${relation}</small>` : ''}
+    </span>
+    <span class="nika-user-main">
+      <span class="nika-user-avatar" aria-hidden="true">${raw(iconMarkup('user-round'))}</span>
+      <span class="nika-user-identity">
+        <strong class="nika-user-name">${u.name}</strong>
+        <small class="nika-user-phone">${u.phone || '—'}</small>
+        <span class="nika-user-meta">
+          ${managementRoles.length ? html`<span class="nika-user-management-role">${managementRoles.join(' · ')}</span>` : ''}
+          <span class="nika-user-status ${u.active ? 'is-active' : 'is-inactive'}">${u.active ? 'فعال' : 'غیرفعال'}</span>
+          ${u.must_change_password ? html`<span class="nika-user-password-warning">تغییر رمز الزامی</span>` : ''}
+        </span>
+      </span>
+      <span class="nika-user-actions" aria-hidden="true">
+        ${raw(iconMarkup('pencil'))}
+        ${raw(iconMarkup('toggle-right'))}
+        ${raw(iconMarkup('trash-2'))}
+      </span>
+    </span>
+  </button>`;
+};
 function showUserDetails(u, opts) {
   if (!u) return;
   const privileged = u.roles.some(r => ['chair','finance','board','executive','system_admin'].includes(r));
