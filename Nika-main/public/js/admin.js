@@ -155,9 +155,9 @@ async function usersTab() {
       const search = $('#uSearch', box);
       if (search) search.oninput = e => {
         const q = normDigits(e.target.value).toLowerCase();
-        $('#uList .nika-usercard', box).forEach(c => c.style.display = c.dataset.q.includes(q) ? '' : 'none');
+        $$('#uList .nika-usercard', box).forEach(c => c.style.display = c.dataset.q.includes(q) ? '' : 'none');
       };
-      $('#uList .nika-usercard', box).forEach(cardEl => {
+      $$('#uList .nika-usercard', box).forEach(cardEl => {
         const u = users.find(item => item.id === cardEl.dataset.userId);
         if (!u) return;
         cardEl.addEventListener('click', e => {
