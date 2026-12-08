@@ -141,7 +141,7 @@ export function showHome() {
   hist = [];
   modalStack.length = 0;
   routeModalActive = false;
-  $('#modalBackdrop').classList.remove('open', 'jalali-calendar-open');
+  $('#modalBackdrop').classList.remove('open', 'jalali-calendar-open', 'manager-modal-open');
   const view = $('#pageView');
   view.classList.remove('active', 'nika-dashboard-hidden');
   view.innerHTML = '';
