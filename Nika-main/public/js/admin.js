@@ -2,7 +2,7 @@
 import { api } from './api.js?v=2';
 import { S, can, canAny } from './state.js';
 import { html, raw, join, $, $$, fa, toman, fdate, fdt, parseAmount, periodLabel, curPeriod, normDigits, JM, monthStart, monthLen, jToday, FUND_FA, KIND_FA, TX_STATUS, REQ_STATUS, REQ_KIND, ROLE_FA, ACCOUNT_FA, baseRoleLabel, userRoleLabels, chip } from './util.js?v=4';
-import { toast, openModal, closeModal, ask, promptText, showSecret, fields, onSubmit } from './ui.js?v=6';
+import { toast, openModal, closeModal, closeChildModal, route, ask, promptText, showSecret, fields, onSubmit } from './ui.js?v=6';
 import { refreshSummary, loadLatestNotice, loadPublicMessages, fillHeader } from './pages.js?v=46';
 import { applyIcons, iconMarkup } from './icons.js?v=5';
 
@@ -63,11 +63,9 @@ export function showAdmin(want) {
   }
   const tabs = TABS(); if (!tabs.some(t => t[0] === want)) return;
   tab = want;
-  $('#nikaAdmin').classList.add('nika-hide');
-  const box = $('.phone > .page-view');
-  box.classList.remove('nika-dashboard-hidden');
-  box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', 'مدیریت');
-  box.classList.add('active');
+  const title = ({settings:'تنظیمات',users:'کاربران',units:'واحدها',finance:'مالی',reports:'گزارش عملکرد',archive:'پشتیبان‌گیری',system:'مدیریت سامانه'}[tab] || 'مدیریت');
+  route('خانه', title, '', html`<div class="manager-page-content" id="managerPageContent"><div class="page-empty">در حال بارگذاری…</div></div>`);
+  $('#modalBackdrop').classList.add('manager-modal-open');
   loadTab();
 }
 export function hideAdmin() {
@@ -92,17 +90,20 @@ export function showResidentMode() {
   hideAdmin();
 }
 async function loadTab() {
-  const box = $('.phone > .page-view');
-  box.innerHTML = '<div class="page-top"><div class="page-heading"><h2>در حال بارگذاری…</h2></div><button class="page-close" type="button" data-page-close aria-label="بستن پنجره"><span data-icon="x"></span></button></div>'; applyIcons(box);
-  box.querySelector('[data-page-close]').onclick = () => history.back();
+  const box = $('#managerPageContent');
+  if (!box) return;
+  box.innerHTML = '<div class="page-empty">در حال بارگذاری…</div>';
   try {
     const out = await RENDER[tab]();
-    box.innerHTML = '<div class="page-top"><div class="page-heading"><h2>' + ({settings:'تنظیمات',users:'کاربران',units:'واحدها',finance:'مالی',reports:'گزارش عملکرد',archive:'پشتیبان‌گیری',system:'مدیریت سامانه'}[tab] || 'مدیریت') + '</h2></div><button class="page-close" type="button" data-page-close aria-label="بستن پنجره"><span data-icon="x"></span></button></div><div class="manager-page-content">' + String(out.html) + '</div>'; applyIcons(box);
-    box.querySelector('[data-page-close]').onclick = () => history.back();
+    box.innerHTML = String(out.html);
+    applyIcons(box);
     out.bind && out.bind(box);
-  } catch (e) { box.innerHTML = '<div class="page-top"><div class="page-heading"><h2>خطا</h2></div><button class="page-close" type="button" data-page-close aria-label="بستن پنجره"><span data-icon="x"></span></button></div>' + String(card('خطا', empty(e.message))); applyIcons(box); box.querySelector('[data-page-close]').onclick=() => history.back(); }
+  } catch (e) {
+    box.innerHTML = String(card('خطا', empty(e.message)));
+    applyIcons(box);
+  }
 }
-const reload = () => { closeModal(); return loadTab(); };
+const reload = () => { closeChildModal(); return loadTab(); };
 const act = (box, sel, fn) => $$(sel, box).forEach(b => b.onclick = () => fn(b).catch(e => toast(e.message)));
 
 // ====================== کاربران ======================
