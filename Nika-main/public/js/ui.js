@@ -31,6 +31,7 @@ export function openModal(title, content, { replace = false } = {}) {
 function replaceRouteModal(title, content) {
   modalStack.length = 0;
   routeModalActive = true;
+  $('#modalBackdrop').classList.remove('manager-modal-open');
   return renderModalContent(title, content);
 }
 export const closeModal = () => {
@@ -45,13 +46,18 @@ export const closeModal = () => {
     return;
   }
   if (routeModalActive && hist.length > 1) { back(); return; }
-  backdrop.classList.remove('open', 'jalali-calendar-open');
+  backdrop.classList.remove('open', 'jalali-calendar-open', 'manager-modal-open');
   if (routeModalActive) {
     routeModalActive = false;
     hist = [];
     history.replaceState({ nika: 0 }, '');
   }
 };
+export function closeChildModal() {
+  if (!modalStack.length) return false;
+  closeModal();
+  return true;
+}
 function jalaliParts(value) {
   const s = normDigits(value || '');
   const m = s.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
@@ -135,7 +141,7 @@ export function showHome() {
   hist = [];
   modalStack.length = 0;
   routeModalActive = false;
-  $('#modalBackdrop').classList.remove('open', 'jalali-calendar-open');
+  $('#modalBackdrop').classList.remove('open', 'jalali-calendar-open', 'manager-modal-open');
   const view = $('#pageView');
   view.classList.remove('active', 'nika-dashboard-hidden');
   view.innerHTML = '';

@@ -2,8 +2,8 @@
 import { api } from './api.js?v=2';
 import { S, can, canAny } from './state.js';
 import { html, raw, join, $, $$, fa, toman, fdate, fdt, parseAmount, periodLabel, curPeriod, normDigits, JM, monthStart, monthLen, jToday, FUND_FA, KIND_FA, TX_STATUS, REQ_STATUS, REQ_KIND, ROLE_FA, ACCOUNT_FA, baseRoleLabel, userRoleLabels, chip } from './util.js?v=4';
-import { toast, openModal, closeModal, ask, promptText, showSecret, fields, onSubmit } from './ui.js?v=6';
-import { refreshSummary, loadLatestNotice, loadPublicMessages, fillHeader } from './pages.js?v=46';
+import { toast, openModal, closeModal, closeChildModal, route, ask, promptText, showSecret, fields, onSubmit } from './ui.js?v=7';
+import { refreshSummary, loadLatestNotice, loadPublicMessages, fillHeader } from './pages.js?v=48';
 import { applyIcons, iconMarkup } from './icons.js?v=5';
 
 const card = (title, body) => html`<div class="nika-admincard"><h3>${title}</h3>${body}</div>`;
@@ -63,11 +63,9 @@ export function showAdmin(want) {
   }
   const tabs = TABS(); if (!tabs.some(t => t[0] === want)) return;
   tab = want;
-  $('#nikaAdmin').classList.add('nika-hide');
-  const box = $('.phone > .page-view');
-  box.classList.remove('nika-dashboard-hidden');
-  box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', 'مدیریت');
-  box.classList.add('active');
+  const title = ({settings:'تنظیمات',users:'کاربران',units:'واحدها',finance:'مالی',reports:'گزارش عملکرد',archive:'پشتیبان‌گیری',system:'مدیریت سامانه'}[tab] || 'مدیریت');
+  route('خانه', title, '', html`<div class="manager-page-content" id="managerPageContent"><div class="page-empty">در حال بارگذاری…</div></div>`);
+  $('#modalBackdrop').classList.add('manager-modal-open');
   loadTab();
 }
 export function hideAdmin() {
@@ -92,17 +90,20 @@ export function showResidentMode() {
   hideAdmin();
 }
 async function loadTab() {
-  const box = $('.phone > .page-view');
-  box.innerHTML = '<div class="page-top"><div class="page-heading"><h2>در حال بارگذاری…</h2></div><button class="page-close" type="button" data-page-close aria-label="بستن پنجره"><span data-icon="x"></span></button></div>'; applyIcons(box);
-  box.querySelector('[data-page-close]').onclick = () => history.back();
+  const box = $('#managerPageContent');
+  if (!box) return;
+  box.innerHTML = '<div class="page-empty">در حال بارگذاری…</div>';
   try {
     const out = await RENDER[tab]();
-    box.innerHTML = '<div class="page-top"><div class="page-heading"><h2>' + ({settings:'تنظیمات',users:'کاربران',units:'واحدها',finance:'مالی',reports:'گزارش عملکرد',archive:'پشتیبان‌گیری',system:'مدیریت سامانه'}[tab] || 'مدیریت') + '</h2></div><button class="page-close" type="button" data-page-close aria-label="بستن پنجره"><span data-icon="x"></span></button></div><div class="manager-page-content">' + String(out.html) + '</div>'; applyIcons(box);
-    box.querySelector('[data-page-close]').onclick = () => history.back();
+    box.innerHTML = String(out.html);
+    applyIcons(box);
     out.bind && out.bind(box);
-  } catch (e) { box.innerHTML = '<div class="page-top"><div class="page-heading"><h2>خطا</h2></div><button class="page-close" type="button" data-page-close aria-label="بستن پنجره"><span data-icon="x"></span></button></div>' + String(card('خطا', empty(e.message))); applyIcons(box); box.querySelector('[data-page-close]').onclick=() => history.back(); }
+  } catch (e) {
+    box.innerHTML = String(card('خطا', empty(e.message)));
+    applyIcons(box);
+  }
 }
-const reload = () => { closeModal(); return loadTab(); };
+const reload = () => { closeChildModal(); return loadTab(); };
 const act = (box, sel, fn) => $$(sel, box).forEach(b => b.onclick = () => fn(b).catch(e => toast(e.message)));
 
 // ====================== کاربران ======================
@@ -123,14 +124,19 @@ async function usersTab() {
       <div class="nika-footnote">برای حساب مالک یا ساکن، گزینه مربوط را انتخاب کنید. تعیین نقش‌های مدیریتی فقط در اختیار رئیس هیئت‌مدیره است.</div>
       <div class="nika-actions"><button class="nika-primary" type="submit">ساخت حساب</button></div></form>`) : '';
   return {
-    html: html`<div class="nika-admincard">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px">
-        <h3 style="margin:0">فهرست کاربران</h3>
-        <button type="button" id="uAdd" class="nika-secondary sm" ${canManageUsers ? '' : 'disabled'} style="display:inline-flex;align-items:center;gap:7px;opacity:${canManageUsers ? '1' : '.45'};cursor:${canManageUsers ? 'pointer' : 'not-allowed'}">
-          <span style="color:#36C98F;display:inline-flex">${raw(iconMarkup('user-round-plus'))}</span><span>ثبت کاربر جدید</span>
-        </button>
+    html: html`<div class="nika-users-page">
+      <div class="nika-users-toolbar">
+        <input class="nika-input" id="uSearch" placeholder="جست‌وجوی نام، شماره یا واحد">
       </div>
-      <input class="nika-input" id="uSearch" placeholder="جست‌وجوی نام، شماره یا واحد">
+      <div class="nika-users-summary">
+        <div class="nika-users-stat"><small>کل کاربران</small><strong>${fa(users.length)}</strong></div>
+        <div class="nika-users-stat"><small>کاربران فعال</small><strong>${fa(users.filter(u => u.active).length)}</strong></div>
+        <div class="nika-users-stat"><small>کاربران غیرفعال</small><strong>${fa(users.filter(u => !u.active).length)}</strong></div>
+      </div>
+      <button type="button" id="uAdd" class="nika-users-add" ${canManageUsers ? '' : 'disabled'}>
+        <span>${raw(iconMarkup('user-round-plus'))}</span><span>ثبت کاربر جدید</span>
+      </button>
+      <div class="nika-users-section-title"><strong>فهرست کاربران</strong><small>${fa(users.length)} کاربر</small></div>
       <div class="nika-users" id="uList">${users.length ? users.map(userCard) : empty('کاربری ثبت نشده است.')}</div>
     </div>`,
     bind(box) {
@@ -147,37 +153,71 @@ async function usersTab() {
         });
       };
       const search = $('#uSearch', box);
-      if (search) search.oninput = e => { const q = normDigits(e.target.value).toLowerCase(); $$('#uList .nika-usercard', box).forEach(c => c.style.display = c.dataset.q.includes(q) ? '' : 'none'); };
-      act(box, '[data-open-user]', async b => showUserDetails(users.find(u => u.id === b.dataset.openUser), opts));
+      if (search) search.oninput = e => {
+        const q = normDigits(e.target.value).toLowerCase();
+        $$('#uList .nika-usercard', box).forEach(c => c.style.display = c.dataset.q.includes(q) ? '' : 'none');
+      };
+      $$('#uList .nika-usercard', box).forEach(cardEl => {
+        const u = users.find(item => item.id === cardEl.dataset.userId);
+        if (!u) return;
+        cardEl.addEventListener('click', e => {
+          if (e.target.closest('.nika-user-action')) return;
+          showUserDetails(u, opts);
+        });
+        cardEl.addEventListener('keydown', e => {
+          if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('.nika-user-action')) {
+            e.preventDefault(); showUserDetails(u, opts);
+          }
+        });
+        const privileged = u.roles.some(r => ['chair','finance','board','executive','system_admin'].includes(r));
+        const canManageTarget = can('users.manage') && (can('roles.assign') || !privileged);
+        const edit = $('[data-user-edit]', cardEl);
+        if (edit && canManageTarget) edit.onclick = e => { e.stopPropagation(); editUser(u, opts); };
+        const toggle = $('[data-user-toggle]', cardEl);
+        if (toggle && canManageTarget) toggle.onclick = async e => {
+          e.stopPropagation();
+          try {
+            await api('/admin/users/' + u.id, { method: 'PATCH', body: { active: !u.active } });
+            toast(u.active ? 'حساب کاربر غیرفعال شد.' : 'حساب کاربر فعال شد.');
+            reload();
+          } catch (error) { toast(error.message); }
+        };
+      });
     }
   };
 }
 const userCard = u => {
   const managementRoles = userRoleLabels(u).filter(label => !['مالک', 'ساکن', 'مالک/ساکن'].includes(label));
-  const relation = baseRoleLabel(u, false) || (u.account_type === 'staff' ? ACCOUNT_FA.staff : '');
-  return html`<button type="button" class="nika-usercard" data-open-user="${u.id}" data-q="${normDigits(`${u.name} ${u.phone} ${u.unit || ''}`).toLowerCase()}" aria-label="مشاهده اطلاعات ${u.name}">
-    <span class="nika-user-unit">
-      <strong class="nika-user-unit-number">${u.unit || 'بدون واحد'}</strong>
-      ${relation ? html`<small class="nika-user-unit-relation">${relation}</small>` : ''}
-    </span>
-    <span class="nika-user-main">
-      <span class="nika-user-avatar" aria-hidden="true">${raw(iconMarkup('user-round'))}</span>
-      <span class="nika-user-identity">
-        <strong class="nika-user-name">${u.name}</strong>
-        <small class="nika-user-phone">${u.phone || '—'}</small>
-        <span class="nika-user-meta">
-          ${managementRoles.length ? html`<span class="nika-user-management-role">${managementRoles.join(' · ')}</span>` : ''}
-          <span class="nika-user-status ${u.active ? 'is-active' : 'is-inactive'}">${u.active ? 'فعال' : 'غیرفعال'}</span>
-          ${u.must_change_password ? html`<span class="nika-user-password-warning">تغییر رمز الزامی</span>` : ''}
+  const relation = u.unit ? (baseRoleLabel(u, false) || '') : 'بدون واحد';
+  const privileged = u.roles.some(r => ['chair','finance','board','executive','system_admin'].includes(r));
+  const canManageTarget = can('users.manage') && (can('roles.assign') || !privileged);
+  const canDelete = can('users.delete') && can('roles.assign') && u.id !== S.user.id && !u.roles.includes('system_admin');
+  return html`<article class="nika-usercard" data-user-id="${u.id}" data-q="${normDigits(`${u.name} ${u.phone} ${u.unit || ''}`).toLowerCase()}" tabindex="0" role="button" aria-label="مشاهده پرونده ${u.name}">
+    <div class="nika-userhead">
+      <span class="nika-user-unit">
+        <span class="nika-user-unit-core">
+          <strong class="nika-user-unit-number">${u.unit || '—'}</strong>
+          <small class="nika-user-unit-relation">${relation || '—'}</small>
         </span>
       </span>
-      <span class="nika-user-actions" aria-hidden="true">
-        ${raw(iconMarkup('pencil'))}
-        ${raw(iconMarkup('circle-dot'))}
-        ${raw(iconMarkup('trash-2'))}
-      </span>
-    </span>
-  </button>`;
+      <div class="nika-user-main">
+        <span class="nika-user-avatar" aria-hidden="true">${raw(iconMarkup('user-round'))}</span>
+        <span class="nika-user-identity">
+          <strong class="nika-user-name">${u.name}</strong>
+          <small class="nika-user-phone">${u.phone || '—'}</small>
+        </span>
+        <span class="nika-user-badges">
+          <span class="nika-user-management-role">${managementRoles.length ? managementRoles.join(' · ') : 'بدون نقش مدیریتی'}</span>
+          <span class="nika-user-status ${u.active ? 'is-active' : 'is-inactive'}">${u.active ? 'فعال' : 'غیرفعال'}</span>
+        </span>
+        <span class="nika-user-actions">
+          <button type="button" class="nika-user-action" data-user-edit title="ویرایش کاربر" aria-label="ویرایش کاربر" ${canManageTarget ? '' : 'disabled'}>${raw(iconMarkup('pencil'))}</button>
+          <button type="button" class="nika-user-action ${u.active ? '' : 'is-activate'}" data-user-toggle title="${u.active ? 'غیرفعال‌سازی کاربر' : 'فعال‌سازی کاربر'}" aria-label="${u.active ? 'غیرفعال‌سازی کاربر' : 'فعال‌سازی کاربر'}" ${canManageTarget ? '' : 'disabled'}>${raw(iconMarkup(u.active ? 'circle-dot' : 'check'))}</button>
+          <button type="button" class="nika-user-action is-danger" data-user-delete title="${canDelete ? 'حذف کاربر' : 'حذف کاربر در حال حاضر در دسترس نیست'}" aria-label="حذف کاربر" disabled>${raw(iconMarkup('trash-2'))}</button>
+        </span>
+      </div>
+    </div>
+  </article>`;
 };
 function showUserDetails(u, opts) {
   if (!u) return;

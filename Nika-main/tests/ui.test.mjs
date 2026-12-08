@@ -64,8 +64,8 @@ test('میانبرهای مالی فرم مربوط را در پنجره شنا�
   assert.match(body, /action\.view\.bind\?\.\(modal\)/);
   assert.doesNotMatch(body, /\$\{raw\(join\(panels\)\)\}/);
   assert.doesNotMatch(body, /financeSection\(/);
-  const reload = source.match(/const reload = \(\) => \{ closeModal\(\); return loadTab\(\); \};/);
-  assert.ok(reload, 'پس از عملیات موفق، پنجره فرم بسته و داشبورد تازه‌سازی شود');
+  const reload = source.match(/const reload = \(\) => \{ closeChildModal\(\); return loadTab\(\); \};/);
+  assert.ok(reload, 'پس از عملیات موفق، فقط پنجره فرعی بسته و پنجره مدیریت تازه‌سازی شود');
 });
 
 test('تمام آیکون‌های پنجره پیام و انتخاب مخاطب در رجیستری موجودند', async () => {
@@ -81,6 +81,22 @@ test('تمام آیکون‌های پنجره پیام و انتخاب مخاط�
   assert.match(pages, /iconMarkup\('user-round-check'\)/);
 });
 
+
+
+test('میانبرهای مدیریتی نیز در پنجره شناور مشترک باز می‌شوند', async () => {
+  const [admin, ui] = await Promise.all([
+    readFile(new URL('../public/js/admin.js', import.meta.url), 'utf8'),
+    readFile(new URL('../public/js/ui.js', import.meta.url), 'utf8')
+  ]);
+  assert.match(admin, /route\('خانه', title, '', html/);
+  assert.match(admin, /id="managerPageContent"/);
+  const start = admin.indexOf('async function loadTab()');
+  const end = admin.indexOf('const reload =', start);
+  const body = admin.slice(start, end);
+  assert.match(body, /\$\('#managerPageContent'\)/);
+  assert.doesNotMatch(body, /\.page-view|data-page-close/);
+  assert.match(ui, /export function closeChildModal\(\)/);
+});
 
 test('تمام صفحات داخلی از همان پنجره شناور مشترک صندوق پیام استفاده می‌کنند', async () => {
   const source = await readFile(new URL('../public/js/ui.js', import.meta.url), 'utf8');
