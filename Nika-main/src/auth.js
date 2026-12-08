@@ -1,11 +1,12 @@
 // احراز هویت، نشست، پروفایل، رمز عبور، آواتار و خلاصه‌ی نشان‌ها
 import { R } from './router.js';
-import { err, reply, readJson, str, optStr, phoneOrFail, normPhone, unitOrNull, passwordProblem, safeEqual, signToken, verifyToken, audit, tempPassword } from './lib.js';
+import { err, reply, readJson, str, optStr, phoneOrFail, normPhone, unitOrNull, passwordProblem, hashPassword, newSalt, safeEqual, signToken, verifyToken, audit, tempPassword } from './lib.js';
 import { userPerms, delegatedPerms, can } from './perms.js';
 
 const SESSION_TTL = 60 * 60 * 24 * 7;
 const COOKIE = 'nika_session';
 const WINDOW = 900, MAX_ID_FAILS = 5, MAX_ID_GLOBAL_FAILS = 25, MAX_IP_FAILS = 30;
+const DUMMY_SALT = 'nika-dummy-salt-for-timing';
 
 export const sessionCookie = (value, secure, maxAge) =>
   `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
@@ -82,7 +83,7 @@ R('POST', '/api/setup', { public: true }, async c => {
   if (!c.env.BOOTSTRAP_KEY || !safeEqual(key, c.env.BOOTSTRAP_KEY)) throw err(403, 'FORBIDDEN', 'کلید فعال‌سازی نادرست است');
   // رمز موقت تصادفی است و فقط همین یک‌بار نمایش داده می‌شود؛ رمز ثابت «admin» حذف شد
   // (هر کسی که آدرس سایت را می‌دانست می‌توانست پیش از مالک با Admin/admin وارد شود).
-  const uid = crypto.randomUUID(), temp = tempPassword();
+  const uid = crypto.randomUUID(), salt = newSalt(), temp = tempPassword(), ph = await hashPassword(temp, salt);
   const created = await c.db.prepare(
     "INSERT INTO users(id,unit_id,account_type,name,phone,email,password_hash,password_salt,must_change_password) SELECT ?,NULL,'staff','مدیر اصلی','00000000000','admin',?,?,1 WHERE NOT EXISTS (SELECT 1 FROM users)"
   ).bind(uid, ph, salt).run();
@@ -107,7 +108,7 @@ R('POST', '/api/login', { public: true }, async c => {
   await assertNotLocked(c.db, [idIpKey, idKey, ipKey], c.now);
   let candidates = [];
   if (isRootAdmin) {
-    const root = await c.db.prepare("SELECT * FROM users WHERE unit_id IS NULL AND account_type='staff' AND (lower(username)=lower(?) OR lower(email) IN ('admin','admin@nika.com')) AND active=1").bind(identifier).first();
+    const root = await c.db.prepare("SELECT * FROM users WHERE unit_id IS NULL AND account_type='staff' AND lower(email) IN ('admin','admin@nika.com') AND active=1").first();
     if (root) candidates.push(root);
   } else {
     if (unit) {
@@ -118,7 +119,7 @@ R('POST', '/api/login', { public: true }, async c => {
       const staff = await c.db.prepare("SELECT * FROM users WHERE unit_id IS NULL AND account_type='staff' AND phone=? AND active=1").bind(normalizedPhone).all();
       candidates.push(...staff.results);
     }
-    const staffByUsername = await c.db.prepare("SELECT * FROM users WHERE unit_id IS NULL AND account_type='staff' AND (lower(username)=lower(?) OR lower(email)=lower(?)) AND active=1").bind(identifier, identifier).all();
+    const staffByUsername = await c.db.prepare("SELECT * FROM users WHERE unit_id IS NULL AND account_type='staff' AND lower(email)=lower(?) AND active=1").bind(identifier).all();
     candidates.push(...staffByUsername.results);
   }
   let u = null;
@@ -158,8 +159,8 @@ async function updateProfile(c) {
   if ('phone' in x) {
     const phone = phoneOrFail(x.phone);
     if (phone !== c.user.phone) {
-      const row = await c.db.prepare('SELECT password FROM users WHERE id=?').bind(c.user.id).first();
-      const ok = typeof x.currentPassword === 'string' && safeEqual(x.currentPassword, row.password);
+      const row = await c.db.prepare('SELECT password_hash,password_salt FROM users WHERE id=?').bind(c.user.id).first();
+      const ok = typeof x.currentPassword === 'string' && safeEqual(await hashPassword(x.currentPassword, row.password_salt), row.password_hash);
       if (!ok) throw err(403, 'PASSWORD_REQUIRED', 'برای تغییر شماره موبایل رمز عبور فعلی را درست وارد کنید');
       const dup = c.user.unit_id
         ? await c.db.prepare("SELECT id FROM users WHERE unit_id=? AND account_type IN ('owner','resident') AND phone=? AND id!=?").bind(c.user.unit_id, phone, c.user.id).first()
@@ -180,24 +181,24 @@ R('POST', '/api/password', async c => {
   // مثل یک oracle عمل می‌کرد (۴۰۹ یعنی رمزِ حساب دیگرِ واحد دقیقاً همین است).
   const pwKey = `pw:${c.user.id}`;
   await assertNotLocked(c.db, [pwKey], c.now);
-  const row = await c.db.prepare('SELECT password,phone FROM users WHERE id=?').bind(c.user.id).first();
+  const row = await c.db.prepare('SELECT password_hash,password_salt,phone FROM users WHERE id=?').bind(c.user.id).first();
   if (!c.user.must_change_password) {
-    const ok = typeof x.currentPassword === 'string' && x.currentPassword.length <= 128 && safeEqual(x.currentPassword, row.password);
+    const ok = typeof x.currentPassword === 'string' && x.currentPassword.length <= 128 && safeEqual(await hashPassword(x.currentPassword, row.password_salt), row.password_hash);
     if (!ok) { await registerFailure(c.db, pwKey, MAX_ID_FAILS, c.now); throw err(403, 'WRONG_PASSWORD', 'رمز عبور فعلی نادرست است'); }
   }
   const prob = passwordProblem(x.newPassword, row.phone);
   if (prob) throw err(400, 'WEAK_PASSWORD', prob);
   if (x.newPassword === x.currentPassword) throw err(400, 'SAME_PASSWORD', 'رمز جدید باید با رمز قبلی متفاوت باشد');
   if (c.user.unit_id) {
-    const other = await c.db.prepare("SELECT password FROM users WHERE unit_id=? AND account_type IN ('owner','resident') AND id!=? AND active=1 LIMIT 1").bind(c.user.unit_id, c.user.id).first();
-    if (other && safeEqual(x.newPassword, other.password)) {
+    const other = await c.db.prepare("SELECT password_hash,password_salt FROM users WHERE unit_id=? AND account_type IN ('owner','resident') AND id!=? AND active=1 LIMIT 1").bind(c.user.unit_id, c.user.id).first();
+    if (other && safeEqual(await hashPassword(x.newPassword, other.password_salt), other.password_hash)) {
       await registerFailure(c.db, pwKey, MAX_ID_FAILS, c.now);
       throw err(409, 'SHARED_UNIT_PASSWORD', 'این رمز قابل استفاده نیست؛ رمز دیگری انتخاب کنید');
     }
   }
-  const newPassword = x.newPassword;
+  const salt = newSalt(), ph = await hashPassword(x.newPassword, salt);
   await c.db.batch([
-    c.db.prepare('UPDATE users SET password=?,must_change_password=0,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(newPassword, c.user.id),
+    c.db.prepare('UPDATE users SET password_hash=?,password_salt=?,must_change_password=0,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(ph, salt, c.user.id),
     c.db.prepare('DELETE FROM sessions WHERE user_id=? AND id!=?').bind(c.user.id, c.user.sid),
     c.db.prepare('DELETE FROM login_attempts WHERE key=?').bind(pwKey)
   ]);
