@@ -1338,3 +1338,9 @@ html[data-theme="light"] .weekly-event p{color:#687991}
   .nika-user-actions{flex-basis:19px;gap:9px}
   .nika-user-actions svg{width:15px;height:15px}
 }
+
+
+/* Manager tools use the same floating modal as resident shortcuts */
+.modal-backdrop.manager-modal-open .modal{width:min(100%,720px);max-height:88svh}
+.modal-backdrop.manager-modal-open .modal-content{padding-bottom:8px}
+.modal-backdrop.manager-modal-open .manager-page-content{padding:0 2px 10px}
