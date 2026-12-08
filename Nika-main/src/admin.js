@@ -1,6 +1,6 @@
 // مدیریت کاربران، واحدها و گزارش ممیزی
 import { R } from './router.js';
-import { err, reply, readJson, str, optStr, phoneOrFail, unitOrFail, hashPassword, newSalt, safeEqual, audit, jdate, passwordProblem, verifyUserPassword } from './lib.js';
+import { err, reply, readJson, str, optStr, phoneOrFail, unitOrFail, safeEqual, audit, jdate, passwordProblem, verifyUserPassword } from './lib.js';
 import { can, EXTRA_ROLES, assignableExtraRoles, canManageTarget } from './perms.js';
 
 const rolesOf = async (db, id) => (await db.prepare('SELECT role FROM user_roles WHERE user_id=?').bind(id).all()).results.map(r => r.role);
@@ -55,9 +55,9 @@ R('POST', '/api/admin/users', { perm: 'users.manage' }, async c => {
     if (await c.db.prepare("SELECT id FROM users WHERE unit_id=? AND account_type IN ('owner','resident')").bind(unitId).first()) throw err(409, 'ACCOUNT_EXISTS', 'برای این واحد قبلاً حساب مالک یا ساکن ساخته شده است؛ برای یک شخص مشترک، نقش دوم را به همان حساب اضافه کنید');
   } else if (await c.db.prepare('SELECT id FROM users WHERE unit_id=? AND account_type=?').bind(unitId, accountType).first()) throw err(409, 'ACCOUNT_EXISTS', 'برای این واحد، حسابی با همین نوع (مالک یا ساکن) از قبل ثبت شده است');
   if (await c.db.prepare("SELECT id FROM users WHERE unit_id=? AND account_type IN ('owner','resident') AND phone=?").bind(unitId, phone).first()) throw err(409, 'SHARED_INITIAL_PASSWORD', 'شماره موبایل مالک و ساکن یک واحد باید متفاوت باشد');
-  const uid = crypto.randomUUID(), initialPassword = phone, salt = newSalt(), ph = await hashPassword(initialPassword, salt);
+  const uid = crypto.randomUUID(), initialPassword = phone;
   await c.db.batch([
-    c.db.prepare('INSERT INTO users(id,unit_id,account_type,name,phone,secondary_phone,gender,password_hash,password_salt,must_change_password,contract_start_date,contract_end_date) VALUES(?,?,?,?,?,?,?,?,?,1,?,?)').bind(uid, unitId, storedType, name, phone, secondaryPhone, gender, ph, salt, contractStartDate, contractEndDate),
+    c.db.prepare('INSERT INTO users(id,unit_id,account_type,name,phone,secondary_phone,gender,username,password,must_change_password,contract_start_date,contract_end_date) VALUES(?,?,?,?,?,?,?,?,?,1,?,?)').bind(uid, unitId, storedType, name, phone, secondaryPhone, gender, phone, initialPassword, contractStartDate, contractEndDate),
     ...roles.map(r => c.db.prepare('INSERT INTO user_roles(user_id,role) VALUES(?,?)').bind(uid, r))
   ]);
   await audit(c.db, c.user.id, 'user.create', 'user', uid, { accountType, unit: x.unit || null, roles }, { ...(c.user.activeRole ? { actorRole: c.user.activeRole } : {}) });
@@ -139,13 +139,13 @@ R('POST', '/api/admin/users/:id/reset-password', { perm: 'users.manage' }, async
   const row = await c.db.prepare('SELECT phone,unit_id FROM users WHERE id=?').bind(t.id).first();
   const problem = passwordProblem(x.newPassword, row.phone);
   if (problem) throw err(400, 'WEAK_PASSWORD', problem);
-  const other = await c.db.prepare("SELECT password_hash,password_salt FROM users WHERE unit_id=? AND account_type IN ('owner','resident') AND id!=? AND active=1 LIMIT 1").bind(row.unit_id, t.id).first();
-  if (other && safeEqual(await hashPassword(x.newPassword, other.password_salt), other.password_hash)) {
+  const other = await c.db.prepare("SELECT password FROM users WHERE unit_id=? AND account_type IN ('owner','resident') AND id!=? AND active=1 LIMIT 1").bind(row.unit_id, t.id).first();
+  if (other && safeEqual(x.newPassword, other.password)) {
     throw err(409, 'SHARED_UNIT_PASSWORD', 'رمز جدید نباید با رمز حساب مالک یا ساکن دیگر همین واحد یکسان باشد');
   }
-  const salt = newSalt(), ph = await hashPassword(x.newPassword, salt);
+  
   await c.db.batch([
-    c.db.prepare('UPDATE users SET password_hash=?,password_salt=?,must_change_password=1,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(ph, salt, t.id),
+    c.db.prepare('UPDATE users SET password=?,must_change_password=1,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(x.newPassword, t.id),
     c.db.prepare('DELETE FROM sessions WHERE user_id=?').bind(t.id)
   ]);
   await audit(c.db, c.user.id, 'user.reset_password', 'user', t.id, {}, { ...(c.user.activeRole ? { actorRole: c.user.activeRole } : {}) });
