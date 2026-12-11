@@ -9,7 +9,7 @@ const env = { DB: createDB(), JWT_SECRET: 'x'.repeat(40), BOOTSTRAP_KEY: 'setup-
 class Client {
   constructor(label) { this.label = label; this.cookie = ''; this.ip = '1.1.1.' + Math.floor(Math.random() * 250); }
   async call(method, path, body, extra = {}) {
-    const headers = { 'Content-Type': 'application/json', 'X-Nika-Client': '1', 'CF-Connecting-IP': this.ip, ...extra };
+    const headers = { 'Content-Type': 'application/json', 'X-Nika-Client': '1', 'CF-Connecting-IP': this.ip, ...(this === chair ? { 'X-Nika-Workspace': 'manager' } : {}), ...extra };
     if (this.cookie) headers.Cookie = this.cookie;
     const res = await worker.fetch(new Request(BASE + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }), env);
     const sc = res.headers.get('Set-Cookie');
